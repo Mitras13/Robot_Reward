@@ -1141,6 +1141,27 @@ async def _resolve_contact_for_rendered_item(page, item: dict) -> dict:
     return await _resolve_contact(page, item["contact"])
 
 
+OUTAGE_DELAY_SECONDS = 600
+
+
+async def _outage_pause():
+    """No polling or reconnect traffic during the ten-minute outage window."""
+    import logging
+    logging.getLogger(__name__).warning("Messenger unavailable; pausing requests for 600 seconds")
+    await asyncio.sleep(OUTAGE_DELAY_SECONDS)
+
+
+async def _open_batch_session(browser):
+    while True:
+        try:
+            return await _open_session(browser, need_upload_session=True)
+        except Exception:
+            # Close all pages so the web app cannot reconnect in the background.
+            for context in list(browser.contexts):
+                await context.close()
+            await _outage_pause()
+
+
 async def send_message_via_browser(rendered: list, agents_csv_path: str = "", num_tabs: int = 1,
                                     clear_after_send: bool = True, run_id: str = None,
                                     headless: bool = HEADLESS, on_result=None) -> list:
@@ -1165,7 +1186,8 @@ async def send_message_via_browser(rendered: list, agents_csv_path: str = "", nu
 
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=headless, channel="chrome")
-        context, page = await _open_session(browser, need_upload_session=True)
+        context, page = await _open_batch_session(browser)
+        reconnect = False
 
         results = []
         for i, item in enumerate(rendered):
@@ -1177,6 +1199,10 @@ async def send_message_via_browser(rendered: list, agents_csv_path: str = "", nu
                     on_result(_normalize_batch_result(i, item.get("contact"), result))
                 continue
 
+            if reconnect:
+                await context.close()
+                context, page = await _open_batch_session(browser)
+                reconnect = False
             start = asyncio.get_event_loop().time()
             try:
                 contact = await _resolve_contact_for_rendered_item(page, item)
@@ -1209,6 +1235,11 @@ async def send_message_via_browser(rendered: list, agents_csv_path: str = "", nu
             except Exception as e:
                 elapsed = asyncio.get_event_loop().time() - start
                 permanent = _is_permanent_failure(e)
+                if not permanent and not isinstance(e, (OSError, ValueError)):
+                    # Do not replay a timed-out send: the server may have accepted it.
+                    await context.close()
+                    await _outage_pause()
+                    reconnect = True
                 if permanent and not isinstance(e, DeactivatedContactError):
                     contact_cache.mark_deactive(item.get("contact"))
                 result = {
@@ -1216,6 +1247,10 @@ async def send_message_via_browser(rendered: list, agents_csv_path: str = "", nu
                     "elapsed_sec": round(elapsed, 3), "error": str(e), "permanent_failure": permanent,
                 }
 
+            if result.get("cleared", {}).get("ok") is False:
+                await context.close()
+                await _outage_pause()
+                reconnect = True
             results.append(result)
             if on_result:
                 on_result(_normalize_batch_result(i, item.get("contact"), result))

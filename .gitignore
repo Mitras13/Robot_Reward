@@ -65,3 +65,9 @@ config/chat_directory.csv
 sample_reports/
 # Frozen broadcast recipient lists (real employee names, like roster_*.csv)
 Rewards/**/recipients_frozen.json
+
+# Local dashboard credentials
+config/admin_auth.json
+
+# Local reward drafts database
+/instance/reward_drafts.sqlite3*

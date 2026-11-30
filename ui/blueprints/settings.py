@@ -6,7 +6,7 @@ own confirm modal). See ui/services/config_store.py for validation and
 atomic-write details - this module stays a thin HTTP layer.
 """
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, jsonify, request
 
 from ui.services import config_store
 from ui.services.config_store import ConfigValidationError
@@ -16,7 +16,9 @@ bp = Blueprint("settings", __name__)
 
 @bp.route("/settings")
 def settings_page():
-    return render_template("settings.html", active="/settings")
+    from ui.blueprints.reward_drafts import render_settings
+
+    return render_settings(draft_id=request.args.get("draft", type=int))
 
 
 @bp.route("/api/rewards", methods=["GET"])

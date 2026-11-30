@@ -117,12 +117,18 @@ def _enrich_with_chat_user_id(rendered: list):
                 item["chat_user_id"] = resolved
 
 
-def send(rendered: list, num_tabs: int = 2, run_id: str = None, on_result=None):
+def send(rendered: list, num_tabs: int = 2, run_id: str = None, on_result=None, sender_version=None):
     """rendered: [{"contact", "image", "caption", "panel_user_id"?, "chat_user_id"?}, ...]
     run_id/on_result: see core/runlog.py - passed straight through to
     whichever version is active."""
     _enrich_with_chat_user_id(rendered)
-    if current_sender_version() == "2":
+    version = sender_version or current_sender_version()
+    if version not in ('1', '2', '3'):
+        raise ValueError('Invalid sender version')
+    if version == "3":
+        from .send_message_v3 import send_message as send_message_v3
+        return send_message_v3(rendered, run_id=run_id, on_result=on_result)
+    if version == "2":
         from .send_message_v2 import send_message as send_message_v2
         return send_message_v2(rendered, agents_csv_path="", num_tabs=num_tabs, clear_after_send=True,
                                 run_id=run_id, on_result=on_result)

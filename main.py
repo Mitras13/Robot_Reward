@@ -38,7 +38,8 @@ from Senders import sender_thread
 
 TICK_INTERVAL_SECONDS = 2
 TOKEN_CHECK_INTERVAL_SECONDS = 15 * 60
-DASHBOARD_PORT = 8765
+# Never 8765, 5000, 9000 or 8080 on this server (user decision 1405/08/16).
+DASHBOARD_PORT = 8770
 
 
 _error_logger = logging.getLogger("main")
@@ -50,7 +51,7 @@ def _kill_previous_instance():
     Reads main.pid (this script's own folder). If it names a still-
     running process, force-kills it before this instance does anything else
     - a previous main.py that was never closed silently keeps serving
-    the OLD dashboard on port 8765 while a fresh start looks like it did
+    the OLD dashboard on DASHBOARD_PORT while a fresh start looks like it did
     nothing (bit the user once, see main.bat history 1405/06/24).
     Deliberately not the .bat's job - matching "which pythonw.exe is ours"
     by command-line text is fragile (Windows does not put the working
@@ -89,6 +90,12 @@ def _worker_loop(state, lock):
             tick_results = tick() or []
         except Exception as e:
             tick_results = []
+            _record_error(state, lock, e)
+
+        try:
+            from core.broadcast_jobs import dispatch_due
+            dispatch_due()
+        except Exception as e:
             _record_error(state, lock, e)
 
         if tick_results:
@@ -130,7 +137,7 @@ def main():
     threading.Thread(target=_token_check_loop, args=(state, lock), daemon=True).start()
 
     app = create_app(state, lock)
-    url = f"http://127.0.0.1:{DASHBOARD_PORT}/"
+    url = f"http://127.0.0.1:{DASHBOARD_PORT}/hub"
     print(f"Robot Reward dashboard: {url}")
     webbrowser.open(url)
     app.run(host="127.0.0.1", port=DASHBOARD_PORT, threaded=True, use_reloader=False)  # blocks forever

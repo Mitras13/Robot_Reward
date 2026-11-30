@@ -1,0 +1,9 @@
+{% extends 'base.html' %}{% block title %} | خانه{% endblock %}{% block content %}
+<main class="home"><header class="home-welcome"><div><p class="eyebrow">همه‌چیز در مسیر خودش</p><h2>سلام، خوش آمدی<span class="welcome-dot">.</span></h2><p class="muted">امروز از کجا شروع کنیم؟</p></div><div class="home-date" id="home-date"></div></header>
+<div class="home-robots"><a class="robot-tile reward-tile" href="/rewards"><span class="tile-icon">✦</span><span class="tile-index">01 / REWARDS</span><h3>پاداش</h3><p>گزارش‌ها، پیام‌های تیم و برنامهٔ ارسال</p><span class="tile-foot"><span id="reward-summary">رفتن به فضای پاداش</span><b>↗</b></span></a>
+<a class="robot-tile database-tile" href="/database"><span class="tile-icon">▤</span><span class="tile-index">02 / DATABASE</span><h3>دیتابیس</h3><p>جریان داده‌ها، دانلودها و سلامت سیستم</p><span class="tile-foot"><span>بررسی داده‌ها</span><b>↗</b></span></a>
+<a class="robot-tile cost-tile" href="/adcost"><span class="tile-icon">◴</span><span class="tile-index">03 / ADCOST</span><h3>هزینهٔ تبلیغات</h3><p>هزینه‌ها، پیام‌های دریافتی و مغایرت‌ها</p><span class="tile-foot"><span>دیدن گزارش هزینه‌ها</span><b>↗</b></span></a></div><p class="home-caption"><span class="live-dot"></span> فضای خصوصی شما · یک ورود، تمام ربات‌ها</p></main>
+{% endblock %}{% block script %}<script>
+document.getElementById('home-date').textContent=new Date().toLocaleDateString('fa-IR',{weekday:'long',day:'numeric',month:'long'});
+async function refreshHub(){try{const r=await fetch('/api/state');if(!r.ok)return;const s=await r.json();document.getElementById('reward-summary').textContent=`${s.active_count.toLocaleString('fa-IR')} پاداش فعال`;}catch(e){}}refreshHub();setInterval(refreshHub,30000);
+</script>{% endblock %}

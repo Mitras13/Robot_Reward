@@ -188,18 +188,26 @@ async function tick() {
       "پاداش‌ها (" + data.active_count + "/" + data.reward_status.length + " فعال)";
 
     const runningRows = data.reward_status.filter(r => r.current);
+    const faNumber = value => value.toLocaleString('fa-IR');
+    document.getElementById('metric-active').textContent = faNumber(data.active_count);
+    document.getElementById('metric-running').textContent = faNumber(runningRows.length);
+    document.getElementById('metric-sent').textContent = faNumber(data.reward_status.reduce((n,r)=>n+(r.today_summary?.ok||0),0));
+    document.getElementById('metric-failed').textContent = faNumber(data.reward_status.reduce((n,r)=>n+(r.today_summary?.failed||0),0));
+    const search = document.getElementById('reward-search').value.trim().toLowerCase();
+    const showDisabled = document.getElementById('show-disabled').checked;
+    const visibleRows = data.reward_status.filter(r => (showDisabled || r.enabled || r.current) && (!search || (r.name+' '+r.company).toLowerCase().includes(search)));
     const badge = document.getElementById("running-badge");
     document.getElementById("running-count").textContent = runningRows.length.toLocaleString("fa-IR");
     badge.classList.toggle("idle", runningRows.length === 0);
     badge.title = runningRows.length ? runningRows.map(r => r.name).join("\n") : "الان هیچ پاداشی در حال اجرا نیست";
 
     const box = document.getElementById("rewards");
-    if (data.reward_status.length === 0) {
-      box.innerHTML = '<div class="empty">config/rewards.csv خالی یا موجود نیست</div>';
+    if (visibleRows.length === 0) {
+      box.innerHTML = '<div class="empty">پاداشی با این فیلتر پیدا نشد.</div>';
     } else {
-      const idleRows = data.reward_status.filter(r => !r.current);
+      const idleRows = visibleRows.filter(r => !r.current);
       box.innerHTML =
-        renderRewardGroup("در جریان", runningRows) +
+        renderRewardGroup("در جریان", visibleRows.filter(r => r.current)) +
         renderRewardGroup("فعال", idleRows.filter(r => r.enabled)) +
         renderRewardGroup("خاموش", idleRows.filter(r => !r.enabled));
     }
@@ -277,7 +285,9 @@ async function tick() {
 })();
 
 tick();
-setInterval(tick, 1000);
+setInterval(tick, 5000);
+document.getElementById('reward-search').addEventListener('input', tick);
+document.getElementById('show-disabled').addEventListener('change', tick);
 
 tickBroadcasts();
 setInterval(tickBroadcasts, 30000);

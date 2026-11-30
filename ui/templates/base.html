@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Robot Reward{% block title %}{% endblock %}</title>
+<title>Robot Control{% block title %}{% endblock %}</title>
 <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 <script>
   (function () {
@@ -14,20 +14,40 @@
   })();
 </script>
 {% block extra_head %}{% endblock %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/hub.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/workspace.css') }}">
+<script>
+const adminCsrf = {{ csrf_token()|tojson }};
+const originalFetch = window.fetch;
+window.fetch = function(resource, init = {}) {
+  const target = new URL(resource instanceof Request ? resource.url : resource, location.href);
+  if (target.origin === location.origin) {
+    init.headers = new Headers(init.headers || (resource instanceof Request ? resource.headers : undefined));
+    init.headers.set('X-Admin-CSRF', adminCsrf);
+  }
+  return originalFetch.call(this, resource, init).then(response => {
+    if (response.status === 401) location.href = '/login';
+    return response;
+  });
+};
+</script>
 </head>
-<body>
+{% set reward_panel = active in ['/', '/rewards', '/settings', '/broadcasts'] %}
+<body class="{{ 'reward-workspace' if reward_panel else '' }} {{ 'home-workspace' if active == '/hub' else '' }}">
   <div class="topbar">
-    <h1>Robot Reward</h1>
+    <a class="control-brand" href="/hub"><span class="brand-symbol">◈</span><span>مدار <small>فضای مدیریت ربات‌ها</small></span></a>
     <button class="theme-toggle" id="theme-toggle" type="button" title="تغییر تم روشن/تاریک">
       <span id="theme-toggle-icon">🌙</span><span id="theme-toggle-label">تاریک</span>
     </button>
   </div>
   <div class="nav">
     {% for href, label in nav_items %}
-      <a href="{{ href }}" class="{{ 'active' if href == active else '' }}">{{ label }}</a>
+      <a href="{{ href }}" class="{{ 'active' if href == active or (href == '/rewards' and reward_panel) else '' }}">{{ label }}</a>
     {% endfor %}
   </div>
 
+  <div class="account-tools"><a href="/account">حساب مدیر</a><form class="logout" method="post" action="/logout"><input type="hidden" name="csrf" value="{{ csrf_token() }}"><button type="submit">خروج</button></form></div>
+  {% if reward_panel %}<section class="workspace-header"><div><span class="eyebrow">فضای کاری / پاداش</span><h1>پاداش و ارتباط با کارشناسان</h1><p>گزارش‌ها، تنظیمات و پیام‌های تیم، در یک جا.</p></div><a class="primary-link" href="/broadcasts#compose">＋ پیام جدید</a></section><nav class="workspace-tabs" aria-label="بخش‌های ربات پاداش"><a href="/rewards" class="{{ 'selected' if active in ['/', '/rewards'] }}">نمای کلی</a><a href="/settings" class="{{ 'selected' if active == '/settings' }}">تنظیمات پاداش</a><a href="/broadcasts" class="{{ 'selected' if active == '/broadcasts' }}">پیام انبوه و زمان‌بندی</a></nav>{% endif %}
   {% block content %}{% endblock %}
 
   <script>

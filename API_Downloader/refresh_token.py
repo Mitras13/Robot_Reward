@@ -39,6 +39,8 @@ CONFIG = {
         "login_url": "https://api.5040.me/api/auth/login",
         "send_method": "put",
         "token_file": "token54.txt",
+        # 2026-11-04: the login step now answers HTTP 422 without "type"
+        "login_extra": {"type": "sms"},
     },
 }
 
@@ -80,7 +82,8 @@ def refresh(company_code):
         code = input("Enter SMS Code: ").strip()
         print("🔐 Verifying...")
         r2 = requests.post(cfg["login_url"], headers=_HEADERS,
-                           json={"username": username, "password": password, "code": code})
+                           json={"username": username, "password": password, "code": code,
+                                 **cfg.get("login_extra", {})})
         data = _json(r2)
         if r2.status_code != 200 or not data.get("status") or not data.get("token"):
             _fail("Login", r2)

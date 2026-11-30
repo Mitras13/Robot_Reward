@@ -1,0 +1,29 @@
+<div class="reward-drafts" id="reward-editor">
+  <section class="card draft-heading"><div><h2>{{ "ویرایش پیش‌نویس پاداش" if editing else "ثبت دستی پیش‌نویس پاداش" }}</h2><p>تعریف قواعد و پیش‌نمایش روی CSV</p></div></section>
+  <div class="draft-layout">
+    <div>
+      {% if error %}<p class="form-error" role="alert" tabindex="-1">{{error}}</p>{% endif %}
+      {% include "reward_form.html" %}
+      {% if editing %}
+      <section class="card draft-preview">
+        <h2>پیش‌نمایش {{editing.name}}</h2>
+        <form method="post" action="{{url_for('reward_drafts.preview',draft_id=editing.id)}}" enctype="multipart/form-data">
+          <input type="hidden" name="csrf" value="{{csrf_token()}}">
+          <label>فاکتورها (INV_SAL)<input type="file" name="invoices" accept=".csv" required></label>
+          <label>کارشناسان (SaleR)<input type="file" name="roster" accept=".csv" required></label>
+          <small>حداکثر حجم مجموع فایل‌ها ۲۵۶ مگابایت است.</small>
+          <button class="btn primary">محاسبهٔ پیش‌نمایش</button>
+        </form>
+        {% if result is not none %}
+        <p>{{result|length}} ردیف · {{result|selectattr("amount","gt",0)|list|length}} مشمول پرداخت · {{result|sum(attribute="amount")}} تومان</p>
+        <div class="draft-table"><table><thead><tr><th>کارشناس</th><th>فاکتور</th><th>معیار</th><th>رتبه</th><th>پورسانت نهایی</th><th>پاداش (تومان)</th><th>نمونهٔ پیام</th></tr></thead>
+        <tbody>{% for item in result %}<tr><td>{{item.person}}</td><td>{{item.count}}</td><td>{{item.score|round(2)}}</td><td>{{item.rank or "—"}}</td><td>{{item.commission if item.commission is not none else "—"}}</td><td>{{item.amount}}</td><td>{{item.message}}</td></tr>{% endfor %}</tbody></table></div>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+    <aside class="card"><h2>پیش‌نویس‌های ذخیره‌شده</h2><a class="btn" href="{{url_for('settings.settings_page',_anchor='reward-editor')}}">＋ پیش‌نویس جدید</a><ul>
+      {% for draft in drafts %}<li><a href="{{url_for('settings.settings_page',draft=draft.id,_anchor='reward-editor')}}">{{draft.name}}</a></li>{% else %}<li>هنوز پیش‌نویسی ذخیره نشده است.</li>{% endfor %}
+    </ul></aside>
+  </div>
+</div>

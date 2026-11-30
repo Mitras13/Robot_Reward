@@ -1,0 +1,166 @@
+import csv
+import io
+import threading
+import pytest
+from ui import create_app
+from ui import security
+
+
+@pytest.fixture
+def app(tmp_path, monkeypatch):
+    monkeypatch.setattr(security, 'AUTH_FILE', tmp_path/'admin.json')
+    app = create_app({}, threading.Lock())
+    app.config['TESTING'] = True
+    app.config['REWARD_DRAFT_DB'] = tmp_path/'reward_drafts.sqlite3'
+    return app
+
+
+def csrf(client):
+    client.get('/login')
+    with client.session_transaction() as s:
+        return s['csrf']
+
+
+def register(client):
+    return client.post('/login', data={'csrf': csrf(client), 'username': 'admin', 'password': 'a strong test password'})
+
+
+def csv_upload(rows, name):
+    stream = io.StringIO()
+    writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+    writer.writeheader()
+    writer.writerows(rows)
+    return io.BytesIO(stream.getvalue().encode('utf-8-sig')), name
+
+
+@pytest.mark.parametrize('company', ['54', 'HK'])
+def test_manual_reward_draft_round_trip(app, company, monkeypatch):
+    from Rewards import _invoices
+    from ui import security
+
+    client = app.test_client()
+    register(client)
+    token = csrf(client)
+    index = '/settings/reward-drafts'
+    draft = {
+        'csrf': token, 'name': 'پاداش آزمایشی', 'company': company,
+        'kind': 'manual', 'basis': 'collection', 'audience': 'eligible',
+        'from': '۱۴۰۵/۰۹/۰۹', 'to': '1405/09/09', 'metric': 'invoice',
+        'payout': 'per_unit', 'rate': '1000',
+    }
+    assert client.post(index, data={**draft, 'metric': 'coefficient'}).status_code == 400
+    created = client.post(index, data=draft)
+    assert created.status_code == 303
+    assert 'draft=1' in created.location
+    page = client.get(created.location)
+    assert page.status_code == 200
+    assert '/campaigns/' not in page.text
+    assert client.post(index + '/1', data={**draft, 'rate': '2000'}).status_code == 303
+
+    columns = _invoices._COLS[company]
+    invoice = {
+        'سریال فاکتور': '1', 'نوع پرداخت': 'آنلاین', 'وضعیت مالی': columns['approved'],
+        'وضعیت فاکتور': '', 'نوع ثبت فاکتور': 'دستی', 'ثبت کننده': 'کارشناس الف',
+        'تاریخ پرداخت': '1405/09/09 12:00', columns['card_time']: '',
+        columns['supervisor']: '', columns['sarparast']: '', 'مبلغ فاکتور': '100000',
+    }
+    if columns['fallback_time']:
+        invoice[columns['fallback_time']] = ''
+    roster_columns = _invoices._SELLER_COLS[company]
+    seller = {column: '' for column in roster_columns.values() if column}
+    seller[roster_columns['name']] = 'کارشناس الف'
+    cartable = {**invoice, 'سریال فاکتور': '2', 'نوع ثبت فاکتور': 'کارتابلی'}
+
+    def preview(rows):
+        return client.post(index + '/1/preview', data={
+            'csrf': token, 'invoices': csv_upload(rows, 'invoices.csv'),
+            'roster': csv_upload([seller], 'roster.csv'),
+        })
+
+    response = preview([invoice, invoice, cartable])
+    assert response.status_code == 200
+    assert 'مبلغ پاداش شما 2,000 تومان است.' in response.text
+    assert preview([invoice, {**invoice, 'مبلغ فاکتور': '50000'}]).status_code == 400
+    assert preview([{**invoice, 'سریال فاکتور': ''}]).status_code == 400
+    app.config['MAX_CONTENT_LENGTH'] = 1024
+    assert preview([invoice, invoice, cartable]).status_code == 200
+    monkeypatch.setattr(security, 'PREVIEW_UPLOAD_LIMIT', 1024)
+    assert preview([invoice, invoice, cartable]).status_code == 413
+
+
+def test_every_panel_requires_login(app):
+    client = app.test_client()
+    for path in ('/', '/rewards', '/hub', '/settings', '/broadcasts', '/database', '/adcost', '/database/panel/', '/account'):
+        assert client.get(path).status_code == 302
+    for path in ('/api/state', '/api/rewards', '/api/broadcast-jobs', '/api/broadcast-audience/54', '/database/panel/api/state'):
+        assert client.get(path).status_code == 401
+
+
+def test_setup_csrf_password_and_logout(app):
+    client = app.test_client()
+    assert client.post('/login', data={'username': 'admin', 'password': '123'}).status_code == 403
+    assert register(client).status_code == 302
+    assert 'a strong test password' not in security.AUTH_FILE.read_text()
+    for path in ('/hub', '/', '/settings', '/broadcasts', '/database', '/account', '/database/panel/', '/database/panel/app.js'):
+        assert client.get(path).status_code == 200, path
+    assert client.post('/api/rewards', json={'rows': []}).status_code == 403
+    assert client.post('/api/broadcast-jobs', json={}).status_code == 403
+    with client.session_transaction() as s:
+        token = s['csrf']
+    assert client.post('/logout', data={'csrf': token}, headers={'Origin': 'http://evil.example'}).status_code == 403
+    assert client.post('/logout', data={'csrf': token}).status_code == 302
+    assert client.get('/api/state').status_code == 401
+
+
+def test_setup_accepts_eight_character_password(app):
+    client = app.test_client()
+    token = csrf(client)
+    assert client.post('/login', data={
+        'csrf': token, 'username': 'admin', 'password': '1234567',
+    }).status_code == 200
+    assert client.post('/login', data={
+        'csrf': token, 'username': 'admin', 'password': '12345678',
+    }).status_code == 302
+
+
+def test_change_password_revokes_other_sessions(app):
+    first, second = app.test_client(), app.test_client()
+    register(first)
+    first.get('/account')
+    second.post('/login', data={'csrf': csrf(second), 'username': 'admin', 'password': 'a strong test password'})
+    with first.session_transaction() as s:
+        token = s['csrf']
+    first.post('/account', data={'csrf': token, 'current': 'a strong test password', 'password': 'another strong password'})
+    assert second.get('/api/state').status_code == 401
+
+
+def test_login_throttle_and_host_check(app):
+    client = app.test_client()
+    register(client)
+    with client.session_transaction() as s:
+        s.clear()
+    token = csrf(client)
+    for _ in range(8):
+        assert client.post('/login', data={'csrf': token, 'username': 'admin', 'password': 'wrong'}).status_code == 200
+    assert client.post('/login', data={'csrf': token, 'username': 'admin', 'password': 'wrong'}).status_code == 429
+    assert client.get('/login', headers={'Host': 'evil.example'}).status_code == 403
+
+
+def test_adcost_error_and_filter_validation(app, monkeypatch):
+    from ui.services import adcost_state
+    monkeypatch.setattr(adcost_state, 'snapshot', lambda f: {'connected': False, 'error': 'SQL unavailable'})
+    client = app.test_client()
+    register(client)
+    assert b'SQL unavailable' in client.get('/adcost').data
+    assert client.get('/adcost?from=invalid').status_code == 200
+
+
+def test_database_bridge_routes(app, monkeypatch):
+    from ui.services import database_bridge
+    monkeypatch.setattr(database_bridge, 'call', lambda action, value: {'action': action})
+    client = app.test_client()
+    register(client)
+    client.get('/database')
+    token = client.get('/database/panel/api/session').json['csrf']
+    assert client.post('/database/panel/api/run', json={}, headers={'X-Admin-CSRF': token}).json == {'action': 'run'}
+    assert client.get('/database/panel/api/run').status_code == 404

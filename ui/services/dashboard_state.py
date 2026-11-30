@@ -30,11 +30,22 @@ def _upcoming_by_reward(campaigns, schedule_rows, now_j):
     _reward_status() per reward. Reuses scheduling.upcoming_slots() as-is
     (window_minutes=1440 just means "anything left today", since that
     function already caps a window at today's own "24:00")."""
-    pairs = scheduling.upcoming_slots(campaigns, schedule_rows, now_j, window_minutes=1440)
     result = {}
-    for reward_id, slot in pairs:
-        seconds_until = (scheduling.slot_to_jdatetime(now_j, slot) - now_j).total_seconds()
-        result.setdefault(reward_id, []).append({"slot": slot, "seconds_until": round(seconds_until)})
+    # Evaluate each reward independently. A bad row in one schedule must not
+    # turn the entire /api/state response into HTTP 500 for every reward.
+    for campaign in campaigns:
+        reward_id = campaign["reward_id"]
+        try:
+            pairs = scheduling.upcoming_slots(
+                [campaign], schedule_rows, now_j, window_minutes=1440
+            )
+        except RewardConfigError:
+            continue
+        for _, slot in pairs:
+            seconds_until = (scheduling.slot_to_jdatetime(now_j, slot) - now_j).total_seconds()
+            result.setdefault(reward_id, []).append(
+                {"slot": slot, "seconds_until": round(seconds_until)}
+            )
     return result
 
 
@@ -63,7 +74,7 @@ def _today_run_summaries(reward_ids, since_ts):
     that touched today - one directory scan per component per request
     (list_run_ids() is mtime-filtered so this stays cheap), not per reward."""
     summaries = {}
-    for component in ("sender.v1", "sender.v2"):
+    for component in ("sender.v1", "sender.v2", "sender.v3"):
         for run_id in runlog.list_run_ids(component, since_ts=since_ts):
             summary = runlog.load_run_summary(run_id, component)
             if not summary:
@@ -86,7 +97,7 @@ def _recent_activity(reward_names, limit=1000, max_runs=6):
     single small run no longer caps the panel to just its own few rows, while
     still never scanning every run on disk."""
     entries = []
-    for component in ("sender.v1", "sender.v2"):
+    for component in ("sender.v1", "sender.v2", "sender.v3"):
         run_ids = sorted(
             runlog.list_run_ids(component),
             key=lambda rid: runlog.run_mtime(rid, component),

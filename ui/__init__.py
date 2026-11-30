@@ -30,6 +30,15 @@ def create_app(state, lock):
 
     app.register_blueprint(status_bp)
     app.register_blueprint(settings_bp)
+    from ui.blueprints.reward_drafts import bp as reward_drafts_bp
+    app.register_blueprint(reward_drafts_bp)
     app.register_blueprint(broadcasts_bp)
 
+    from ui.security import install_security
+    from ui.blueprints.hub import bp as hub_bp
+    install_security(app)
+    app.register_blueprint(hub_bp)
+    from ui.blueprints.tokens import bp as tokens_bp
+    app.register_blueprint(tokens_bp)
+    app.jinja_env.globals["nav_items"] = [("/hub", "خانه"), ("/rewards", "ربات پاداش"), ("/database", "دیتابیس"), ("/adcost", "هزینه تبلیغات"), ("/tokens", "توکن‌ها")]
     return app

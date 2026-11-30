@@ -1,0 +1,42 @@
+{% set selected_company = settings.company|default("54") %}
+{% set selected_metric = settings.metric|default("coefficient") if not editing else settings.metric|default("invoice") %}
+<form id="campaign" method="post" action="{{ form_action }}">
+<input type="hidden" name="csrf" value="{{csrf_token()}}">
+<section><h2>مشخصات پاداش</h2><div class="grid">
+<label class="full">نام پاداش<input name="name" value="{{settings.get('name', editing.name if editing else '')}}" placeholder="مثلاً پاداش وصول آذر ۵۰۴۰" required></label>
+<label>شرکت<select name="company">{% for id,name in companies.items() %}<option value="{{id}}" {{'selected' if id==selected_company}}>{{name}}</option>{% endfor %}</select></label>
+<label>گروه کارشناسان<select name="work_mode">{% for id,label in work_modes.items() %}<option value="{{id}}" {{'selected' if settings.work_mode==id}}>{{label}}</option>{% endfor %}</select></label>
+{% for key,label in [('from','بازه شروع پاداش'),('to','پایان بازه پاداش')] %}<label>{{label}}<input name="{{key}}" value="{{settings.get(key,'')}}" placeholder="1405/09/10" dir="ltr" inputmode="numeric" required></label>{% endfor %}
+</div><small>تاریخ‌ها شمسی‌اند. ساعت‌ها به وقت تهران‌اند.</small>
+<div class="grid">{% for key,label,default in [('from_time','ساعت شروع فاکتور','00:00'),('to_time','ساعت پایان فاکتور','23:59')] %}<label>{{label}}<input type="time" name="{{key}}" value="{{settings.get(key,default)}}"></label>{% endfor %}</div></section>
+<section><h2>شرط و مبلغ پاداش</h2><div class="grid">
+<label class="full">معیار محاسبه<select name="metric">{% for key,label in metrics.items() %}<option value="{{key}}" {{'selected' if key==selected_metric}}>{{label}}</option>{% endfor %}</select><small id="metric-help"></small></label>
+<label>بازه روی کدام تاریخ اعمال شود؟<select name="basis">{% for id,label in basis.items() %}<option value="{{id}}" {{'selected' if settings.basis==id}}>{{label}}</option>{% endfor %}</select></label>
+<label>نوع ثبت فاکتور<select name="kind">{% for id,label in kinds.items() %}<option value="{{id}}" {{'selected' if settings.kind==id}}>{{label}}</option>{% endfor %}</select></label>
+<label class="full" id="products"><span id="product-label">کد محصولات مشمول</span><textarea name="codes" dir="ltr" placeholder="9370001">{{settings.codes|default([])|join('\n')}}</textarea><small><span id="product-help">هر کد در یک خط.</span></small></label>
+<label id="threshold"><span id="threshold-label">حد نصاب</span><input type="number" min="1" name="minimum" value="{{settings.minimum|default('1')}}"></label>
+<label>حداقل وصولی کل برای ورود (تومان)<input type="number" min="0" name="minimum_total" value="{{settings.minimum_total|default('')}}" placeholder="اختیاری"><small>خالی بگذار اگر برای ورود به پاداش شرط مبلغ کل نداری.</small></label>
+<label>حداقل وصولی کارتابلی برای ورود (تومان)<input type="number" min="0" name="minimum_cartable" value="{{settings.minimum_cartable|default('')}}" placeholder="اختیاری"></label>
+<label id="product-count">معیار شمارش محصول<select name="product_count"><option value="quantity" {{'selected' if settings.product_count=='quantity'}}>تعداد واحد یا بسته</option><option value="invoices" {{'selected' if settings.product_count=='invoices'}}>تعداد فاکتورهای دارای محصول</option></select></label>
+<label>قاعدهٔ رفع تساوی<select name="tie_break">{% for key,label in tie_breaks.items() %}<option value="{{key}}" {{'selected' if settings.tie_break==key}}>{{label}}</option>{% endfor %}</select></label>
+<div><label><input type="checkbox" name="allow_zero_coefficient" value="1" {{'checked' if settings.allow_zero_coefficient}}> ورود با ضریب صفر در صورت وصول کارتابلی</label>
+<label><input type="checkbox" name="strict_cartable" value="1" {{'checked' if settings.strict_cartable}}> شرط کارتابلی بزرگ‌ترِ اکید</label>
+<label><input type="checkbox" name="sales_roster_only" value="1" {{'checked' if settings.sales_roster_only}}> محدود به فهرست SaleR</label></div>
+<label class="full">نحوهٔ پرداخت<select name="payout"><option value="fixed" {{'selected' if settings.payout=='fixed'}}>مبلغ ثابت پاداش</option><option value="commission" {{'selected' if settings.payout|default('fixed' if editing else 'commission')=='commission'}}>افزایش پلکانی پورسانت بر اساس رتبه</option>{% for id, label in [('cash_rank','جایزهٔ نقدی بر اساس رتبه'),('per_unit','مبلغ ثابت برای هر فاکتور مشمول'),('item_rates','مبلغ جداگانه برای هر محصول یا بسته'),('report','فقط رتبه‌بندی و گزارش')] %}<option value="{{id}}" {{'selected' if settings.payout==id}}>{{label}}</option>{% endfor %}</select></label>
+<label class="full" id="fixed-reward"><span id="rate-label">مبلغ پاداش هر مشمول (تومان)</span><input type="number" min="1" name="rate" value="{{settings.rate|default('')}}"><small>مبلغی که بعد از احراز شرایط به هر کارشناس پرداخت می‌شود.</small></label>
+<div class="full" id="commission"><p id="commission-help" class="hint"></p><div id="tier-rows" class="stack">{% for rank,increase in settings.tiers|default([]) or [('', '')] %}<div class="grid"><label>تا رتبهٔ<input type="number" min="1" name="tier_rank" value="{{rank}}"></label><label><span data-tier-label>درصد افزایش نسبت به پایه</span><input type="number" min="0.01" step="any" name="tier_increase" value="{{increase}}"></label></div>{% endfor %}</div><button type="button" id="add-tier">＋ افزودن پلکان</button></div>
+<label class="full" id="item-rates">نرخ‌های محصول یا بسته<textarea name="item_rules" placeholder="9370998 | 2 | 150000">{{settings.item_rules if settings.item_rules is defined else settings.item_rates|default([])|map('join',' | ')|join('\n')}}</textarea><small>در هر خط «کد یا موضوع | تعداد واحد در هر بسته | پاداش هر بسته به تومان». برای بسته‌های همکده معمولاً ضریب ۱ است.</small></label>
+</div></section>
+<section><h2>پیام شخصی</h2><fieldset><legend>پیام برای چه کسانی آماده شود؟</legend><div class="inline">
+{% for id,label in [('eligible','فقط مشمولان'),('all','همهٔ کارشناسان گزارش'),('custom','دلخواه')] %}<label class="choice"><input type="radio" name="audience" value="{{id}}" {{'checked' if settings.audience|default('eligible')==id}}> {{label}}</label>{% endfor %}
+</div></fieldset>
+<label id="message-people" {% if settings.audience != 'custom' %}hidden{% endif %}>نام کارشناسان دلخواه
+<textarea name="message_people" placeholder="هر نام در یک خط">{{ settings.message_people|default([])|join('\n') }}</textarea>
+<small>نام‌ها را مطابق فهرست کارشناسان وارد کن. این انتخاب فقط متن پیام را محدود می‌کند.</small></label>
+
+<label>متن پیام<textarea name="message">{{settings.message|default(default_message)}}</textarea></label>
+<small>عبارت‌های قابل درج در زمان پیش‌نمایش با اطلاعات هر کارشناس جایگزین می‌شوند.</small>
+<div class="inline message-tools"><button type="button" data-token="name">＋ نام کارشناس</button><button type="button" data-token="count">＋ تعداد فاکتور</button><button type="button" data-token="amount">＋ مبلغ پاداش</button></div>
+<p class="preview" id="message-preview" aria-label="نمونهٔ متن پیام"></p></section>
+<div class="actions">{% if editing %}<a class="button" href="{{url_for('settings.settings_page', draft=editing.id, _anchor='reward-editor')}}">انصراف</a>{% endif %}<button class="primary">{{'ذخیرهٔ تغییرات' if editing else 'ذخیرهٔ پیش‌نویس'}}</button></div>
+</form>

@@ -37,6 +37,7 @@ send() raises.
 """
 
 import dataclasses
+import hashlib
 import json
 import logging
 import os
@@ -65,7 +66,7 @@ def _persist_pending(messages):
     half-written file) and returns its path. The name starts with the Jalali
     date so recovery can tell today's batches from stale ones."""
     os.makedirs(OUTBOX_PENDING_DIR, exist_ok=True)
-    run_id = payamresan.compute_run_id(_to_rendered(messages))
+    run_id = _batch_run_id(messages)
     today = jdatetime.datetime.now().strftime("%Y%m%d")
     name = f"{today}__{messages[0].reward_id}__{messages[0].slot.replace(':', '')}__{run_id}.json"
     path = os.path.join(OUTBOX_PENDING_DIR, name)
@@ -76,7 +77,7 @@ def _persist_pending(messages):
     return path
 
 
-def submit(messages):
+def submit(messages, require_persistence=False, before_enqueue=None):
     """
     Called from any reward's own thread once it has produced
     list[core.message.OutboundMessage] (may be empty - a no-op then).
@@ -88,9 +89,13 @@ def submit(messages):
         try:
             path = _persist_pending(messages)
         except OSError:
+            if require_persistence:
+                raise
             # Never lose the send itself over an outbox write problem.
             logger.exception("could not persist batch to outbox - sending without crash recovery")
             path = None
+        if before_enqueue:
+            before_enqueue()
         _queue.put((messages, path))
 
 
@@ -104,6 +109,14 @@ def _recover_pending():
     for name in sorted(n for n in os.listdir(OUTBOX_PENDING_DIR) if n.endswith(".json")):
         path = os.path.join(OUTBOX_PENDING_DIR, name)
         if not name.startswith(today + "__"):
+            try:
+                with open(path, encoding='utf-8') as stream:
+                    first = json.load(stream)[0]
+                if first.get('broadcast_id'):
+                    from core.broadcast_jobs import update
+                    update(first['broadcast_id'], 'expired', error='صف ارسال مربوط به روز قبل است؛ برای جلوگیری از ارسال قدیمی منقضی شد.')
+            except (OSError, ValueError, IndexError, TypeError):
+                pass
             os.makedirs(OUTBOX_EXPIRED_DIR, exist_ok=True)
             os.replace(path, os.path.join(OUTBOX_EXPIRED_DIR, name))
             logger.warning("outbox: expired unsent batch moved aside, NOT sent: %s", name)
@@ -141,25 +154,65 @@ def _to_rendered(messages):
     ]
 
 
+def _batch_run_id(messages):
+    fingerprint = payamresan.compute_run_id(_to_rendered(messages))
+    if messages[0].broadcast_id:
+        return hashlib.sha256((messages[0].broadcast_id+fingerprint).encode()).hexdigest()[:12]
+    return fingerprint
+
+
 def _drain_loop():
     while True:
         messages, pending_path = _queue.get()
         reward_id, slot = messages[0].reward_id, messages[0].slot
         rendered = _to_rendered(messages)
-        sender_version = payamresan.current_sender_version()
+        sender_version = messages[0].sender_version or payamresan.current_sender_version()
         component = f"sender.v{sender_version}"
-        run_id = payamresan.compute_run_id(rendered)
+        run_id = _batch_run_id(messages)
+        broadcast_id = messages[0].broadcast_id
+        if broadcast_id:
+            from core import broadcast_jobs
+            broadcast_jobs.update(broadcast_id, 'sending')
 
         runlog.start_run(run_id, component, meta={"reward_id": reward_id, "slot": slot}, total=len(rendered))
+        results = {}
+        if broadcast_id:
+            results = {item.get('resume_key') or item.get('contact'): item for item in runlog.load_items(run_id, component)}
+
+        def record_result(item):
+            runlog.log_item(run_id, component, item)
+            if broadcast_id:
+                results[item.get('resume_key') or item.get('contact')] = item
+                broadcast_jobs.update(broadcast_id, 'sending',
+                    ok=sum(bool(value.get('ok')) for value in results.values()),
+                    failed=sum(not bool(value.get('ok')) for value in results.values()))
+
         try:
             payamresan.send(rendered, run_id=run_id,
-                             on_result=lambda item: runlog.log_item(run_id, component, item))
-            # Batch finished (per-item failures are already in runlog): drop
-            # it from the outbox. On an exception the file stays, so a
-            # restart later today picks it up again.
-            if pending_path and os.path.exists(pending_path):
+                             on_result=record_result,
+                             sender_version=sender_version)
+            if broadcast_id:
+                items = runlog.load_items(run_id, component)
+                latest = {item.get('resume_key') or item.get('contact'): item for item in items}
+                ok = sum(bool(item.get('ok')) for item in latest.values())
+                failed = max(0, len(messages)-ok)
+                broadcast_jobs.update(broadcast_id, 'completed' if failed == 0 else 'partial', ok=ok, failed=failed)
+            # Keep a batch in the outbox until every item is ok. Failed items
+            # are retried through the existing per-item resume mechanism after
+            # the next restart; never silently drop or cancel a reward batch.
+            if broadcast_id:
+                items = runlog.load_items(run_id, component)
+                failed = sum(not bool(item.get("ok")) for item in items)
+            elif pending_path:
+                items = runlog.load_items(run_id, component)
+                failed = sum(not bool(item.get("ok")) for item in items)
+            else:
+                failed = 0
+            if failed == 0 and pending_path and os.path.exists(pending_path):
                 os.remove(pending_path)
         except Exception:
+            if broadcast_id:
+                broadcast_jobs.update(broadcast_id, 'failed', error='ارسال متوقف شد؛ جزئیات در گزارش ارسال ثبت شده است.')
             logger.exception("send() failed for a batch of %d message(s) (reward_id=%s, slot=%s, run_id=%s)",
                               len(messages), reward_id, slot, run_id)
         finally:

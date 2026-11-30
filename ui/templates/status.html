@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %} - وضعیت زنده{% endblock %}
 {% block content %}
+  <div class="reward-metrics"><div><span>پاداش فعال</span><strong id="metric-active">—</strong></div><div><span>در حال اجرا</span><strong id="metric-running">—</strong></div><div><span>ارسال موفق امروز</span><strong id="metric-sent">—</strong></div><div><span>ارسال ناموفق امروز</span><strong id="metric-failed">—</strong></div></div>
   <div class="card meta-card">
     <div class="meta" id="meta" style="margin:0">در حال بارگذاری...</div>
     <div class="running-badge idle" id="running-badge" title="">
@@ -13,6 +14,7 @@
   <div class="dashboard-grid">
     <div class="card">
       <h2 id="rewards-title">پاداش‌ها</h2>
+      <div class="reward-toolbar"><input id="reward-search" type="search" placeholder="جست‌وجوی پاداش یا شرکت…" aria-label="جست‌وجوی پاداش"><label><input id="show-disabled" type="checkbox"> نمایش غیرفعال‌ها</label></div>
       <div id="rewards" class="scroll-area"></div>
     </div>
 
@@ -25,6 +27,7 @@
       <div class="card">
         <h2 id="tokens-title">سلامت توکن‌ها</h2>
         <div id="tokens"></div>
+        <a class="text-action" href="/tokens">تمدید و فعال‌سازی توکن‌ها ←</a>
       </div>
 
       <div class="card log-card">

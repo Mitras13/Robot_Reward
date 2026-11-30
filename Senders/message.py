@@ -33,6 +33,8 @@ class OutboundMessage:
         the sender as "caption".
     image:          path to an image to send alongside `text`, or "" for
         text-only. Reserved for later - no reward uses this yet.
+    report_destination: explicitly configured destination for a shared or
+        management report. Personal reward messages leave it false.
     """
     reward_id: str
     slot: str
@@ -41,3 +43,6 @@ class OutboundMessage:
     contact: str
     text: str
     image: str = ""
+    sender_version: str = ""
+    broadcast_id: str = ""
+    report_destination: bool = False

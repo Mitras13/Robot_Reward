@@ -1,0 +1,10 @@
+(() => {
+  const form=document.getElementById('adcost-schedule-form');if(!form)return;
+  const $=id=>document.getElementById(id), field=name=>form.elements.namedItem(name);
+  const notice=(text,error=false)=>{$('schedule-notice').textContent=text;$('schedule-notice').className=error?'error':'ok';};
+  async function api(body){const response=await fetch('/api/adcost/schedule',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});const data=await response.json();if(!response.ok)throw Error(data.error||'ارتباط با زمان‌بندی ناموفق بود.');return data;}
+  function render(data){$('task-state').textContent=({Ready:'آماده',Running:'در حال اجرا',Disabled:'غیرفعال'})[data.state]||data.state;for(const name of ['interval','start','end']){field(name).value=data[name]??'';}field('enabled').checked=Boolean(data.enabled);for(const name of ['last','next','result','timezone'])$('task-'+name).textContent=data[name]??'نامشخص';$('save-schedule').disabled=false;}
+  async function load(){$('save-schedule').disabled=true;try{render(await api());notice('تنظیمات فعلی خوانده شد.');}catch(e){notice(e.message,true);}}
+  form.onsubmit=async e=>{e.preventDefault();const body={interval:Number(field('interval').value),start:Number(field('start').value),end:Number(field('end').value),enabled:field('enabled').checked};if(!field('interval').value||!field('start').value||!field('end').value||body.end<=body.start||body.interval>body.end-body.start){notice('بازه و فاصلهٔ بررسی معتبر انتخاب کنید.',true);return;}if(!confirm(body.enabled?`بررسی واقعی تلگرام هر ${body.interval} ساعت، از ${body.start}:00 تا ${body.end}:00 فعال شود؟`:'بررسی خودکار تلگرام غیرفعال شود؟'))return;$('save-schedule').disabled=true;$('reload-schedule').disabled=true;try{render(await api(body));notice('برنامهٔ بررسی ربات در Task Scheduler ذخیره شد.');}catch(e){notice(e.message,true);}finally{$('save-schedule').disabled=false;$('reload-schedule').disabled=false;}};
+  $('reload-schedule').onclick=load;load();
+})();

@@ -8,8 +8,9 @@ bp = Blueprint("status", __name__)
 
 
 @bp.route("/")
+@bp.route("/rewards")
 def index():
-    return render_template("status.html", active="/")
+    return render_template("status.html", active="/rewards")
 
 
 @bp.route("/api/state")

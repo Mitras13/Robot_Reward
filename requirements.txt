@@ -4,7 +4,8 @@ pandas
 openpyxl
 playwright
 python-dotenv
-flask
+flask>=3.1
+pyodbc
 img2pdf
 numpy
 scikit-learn

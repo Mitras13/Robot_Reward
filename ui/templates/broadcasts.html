@@ -1,11 +1,15 @@
 {% extends "base.html" %}
 {% block title %} - پیام انبوه{% endblock %}
 {% block content %}
-  <div class="meta">
-    فقط نمایشی است - فعلاً ارسال از همین صفحه انجام نمی‌شود (تا وقتی لیست
-    مخاطبین به‌صورت API در دسترس باشد). هر پیام انبوه فعلاً با اسکریپت
-    دستی، از روی لیستی که کاربر می‌دهد، فرستاده می‌شود.
-  </div>
+  <div class="broadcast-layout" id="compose"><section class="composer card"><div class="section-heading"><div><h2>یک پیام تازه برای تیم</h2><p class="muted">متن را بنویس، مخاطبان را ببین و زمان ارسال را انتخاب کن.</p></div><span class="soft-badge">ارسال با پیام‌رسان</span></div>
+  <form id="broadcast-form"><div class="form-pair"><label>عنوان پیام<input name="title" required maxlength="120" placeholder="مثلاً یادآوری پاداش آبان"></label><label>شرکت<select name="company" required><option value="54">۵۰۴۰</option><option value="HK">همکده</option></select></label></div>
+  <label>متن پیام<textarea name="text" required maxlength="4000" rows="7" placeholder="پیامت به کارشناسان را اینجا بنویس…"></textarea><small id="text-count">۰ از ۴۰۰۰ کاراکتر</small></label>
+  <div class="form-pair"><label>نسخهٔ ارسال<select name="version"><option value="3">نسخهٔ ۳ · REST</option><option value="2">نسخهٔ ۲ · WebSocket</option><option value="1">نسخهٔ ۱ · مرورگر</option></select></label><label>زمان ارسال<select name="timing"><option value="now">ارسال بلافاصله پس از تأیید</option><option value="schedule">ارسال در زمان مشخص</option></select></label></div>
+  <div id="schedule-fields" class="form-pair" hidden><label>تاریخ شمسی<input name="date" dir="ltr" placeholder="1405/08/15" pattern="[0-9۰-۹]{4}/[0-9۰-۹]{2}/[0-9۰-۹]{2}"></label><label>ساعت تهران<input name="time" type="time" dir="ltr"></label></div>
+  <div class="form-actions"><button type="button" class="btn" id="save-draft">ذخیرهٔ پیش‌نویس</button><button type="submit" class="btn primary">بررسی و ثبت ارسال ←</button></div><p id="compose-notice" role="status" aria-live="polite"></p></form></section>
+  <aside class="broadcast-preview"><section class="card"><h2>مخاطبان پیام</h2><p class="audience-count" id="audience-count">—</p><p class="muted" id="audience-source">در حال خواندن آخرین فهرست شرکت…</p><button class="text-action" type="button" id="refresh-audience">بازخوانی فهرست ↻</button><details><summary>مشاهدهٔ اسامی مخاطبان</summary><div id="audience-names" class="audience-names"></div></details><p class="field-note">افراد تکراری، ردیف جمع و حساب‌های تست حذف می‌شوند. این فهرست از آخرین گزارش موجود SPK است و ممکن است همهٔ کارکنان فعلی را شامل نشود. هنگام ذخیره، فهرست همین پیام ثابت می‌ماند.</p></section><section class="message-preview card"><span class="eyebrow">پیش‌نمایش پیام</span><p id="message-preview">متن پیام اینجا نمایش داده می‌شود.</p></section></aside></div>
+  <section class="card jobs-section"><div class="section-heading"><div><h2>پیام‌های شما</h2><p class="muted">پیش‌نویس‌ها، ارسال‌های زمان‌بندی‌شده و نتیجهٔ ارسال‌ها · ۱۰۰ پیام آخر</p></div><button id="refresh-jobs" type="button" class="btn">به‌روزرسانی ↻</button></div><div id="broadcast-jobs" aria-live="polite"></div><p class="field-note">برای اجرای برنامهٔ ارسال، ربات باید روشن باشد. ارسال‌ها با صف مشترک انجام می‌شوند؛ زمان انتخاب‌شده زمان ورود به صف است. پیام بیش از ۲۴ ساعت عقب‌افتاده خودکار ارسال نمی‌شود.</p></section>
+  <details class="legacy-history"><summary>سوابق پیام‌های پاداش‌های قبلی</summary>
 
   <div class="grid">
     {% for section in sections %}
@@ -35,4 +39,7 @@
     </div>
     {% endfor %}
   </div>
+  </details>
+  <dialog id="broadcast-confirm"><h2>ثبت ارسال پیام</h2><p id="confirm-summary"></p><pre id="confirm-text"></pre><p class="field-note">این تأیید، ارسال واقعی پیام به مخاطبان نمایش‌داده‌شده را ثبت می‌کند.</p><div class="form-actions"><button type="button" id="confirm-back" class="btn">بازگشت به ویرایش</button><button type="button" id="confirm-send" class="btn primary">تأیید و ثبت ارسال</button></div></dialog>
 {% endblock %}
+{% block script %}<script src="{{ url_for('static', filename='js/broadcasts.js') }}"></script>{% endblock %}

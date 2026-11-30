@@ -112,7 +112,7 @@ def save_rewards(rows):
 
 def save_sender_version(version):
     version = str(version).strip()
-    if version not in ("1", "2"):
+    if version not in ("1", "2", "3"):
         raise ConfigValidationError(f"نسخه‌ی سندر نامعتبر است: {version!r}")
     with _write_lock:
         _atomic_write_text(_SENDER_VERSION_PATH, version, encoding="utf-8")

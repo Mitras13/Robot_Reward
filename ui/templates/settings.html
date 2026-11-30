@@ -1,6 +1,10 @@
 {% extends "base.html" %}
 {% block title %} - تنظیمات{% endblock %}
+{% block extra_head %}
+  <link rel="stylesheet" href="{{url_for('static', filename='css/reward_drafts.css')}}">
+{% endblock %}
 {% block content %}
+  {% include "reward_drafts.html" %}
   <div class="meta">تغییرات بعد از تایید، فوری و بدون نیاز به ری‌استارت اعمال می‌شوند.</div>
 
   <div class="grid">
@@ -25,6 +29,7 @@
     <div class="card">
       <h2>نسخه‌ی سندر (config/sender_version.txt)</h2>
       <div class="radio-group">
+        <label><input type="radio" name="sender_version" value="3"> نسخه ۳ (REST، فقط متن؛ نیازمند توکن و شناسه مقصد)</label>
         <label><input type="radio" name="sender_version" value="1"> نسخه ۱ (Playwright)</label>
         <label><input type="radio" name="sender_version" value="2"> نسخه ۲ (WebSocket)</label>
       </div>
@@ -40,4 +45,5 @@
 {% endblock %}
 {% block script %}
   <script src="{{ url_for('static', filename='js/settings.js') }}"></script>
+  <script src="{{ url_for('static', filename='js/reward_drafts.js') }}" defer></script>
 {% endblock %}
