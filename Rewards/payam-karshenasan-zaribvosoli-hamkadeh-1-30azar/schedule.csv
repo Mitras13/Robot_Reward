@@ -1,0 +1,4 @@
+days,times
+first:30,10:10|15:10|18:10
+month:24|month:25|month:26|month:27|month:28|month:29|month:30,20:10
+last:1,00:10

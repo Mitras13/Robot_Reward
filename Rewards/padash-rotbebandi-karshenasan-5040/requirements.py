@@ -26,6 +26,10 @@ builder.py never re-filters the raw file by date.
 """
 
 from core import context as ctx
+from Rewards import _invoices as inv
+
+# Data source (user 1405/08/18): INV_SAL invoices + SaleR sellers via
+# Rewards/_invoices.py - no more SP.54.SPK (it left out لیگ هوشمند sellers).
 
 
 def period_for_slot(slot_jdt):
@@ -37,10 +41,4 @@ def period_for_slot(slot_jdt):
 
 def get_requirements(slot_jdt):
     period_start, period_end = period_for_slot(slot_jdt)
-    return [
-        {
-            "downloader": "SP.54.SPK",
-            "period_start": period_start,
-            "period_end": period_end,
-        },
-    ]
+    return inv.spk_requirements("54", period_start, period_end)

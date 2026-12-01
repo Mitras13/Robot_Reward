@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>آزمایش API دارکوب — JavaScript</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f5f9;
+      --panel: rgba(255, 255, 255, .94);
+      --text: #172033;
+      --muted: #647087;
+      --border: #dce2ec;
+      --field: #fff;
+      --accent: #7c3aed;
+      --accent-hover: #6d28d9;
+      --success: #087a55;
+      --success-bg: #e9fbf4;
+      --warning: #9a5a00;
+      --warning-bg: #fff7df;
+      --error: #b42318;
+      --error-bg: #fff0ef;
+      --shadow: 0 20px 55px rgba(29, 46, 80, .12);
+    }
+
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1420;
+        --panel: rgba(23, 31, 47, .96);
+        --text: #edf2ff;
+        --muted: #a8b3c9;
+        --border: #344057;
+        --field: #111a2a;
+        --accent: #b692ff;
+        --accent-hover: #c6acff;
+        --success: #6ee7b7;
+        --success-bg: #10362d;
+        --warning: #ffd27d;
+        --warning-bg: #3b2d12;
+        --error: #ff9b91;
+        --error-bg: #3d1f20;
+        --shadow: 0 24px 64px rgba(0, 0, 0, .3);
+      }
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      padding: 32px 16px;
+      display: grid;
+      place-items: center;
+      font-family: Tahoma, "Segoe UI", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 15% 10%, rgba(124, 58, 237, .14), transparent 30rem),
+        radial-gradient(circle at 90% 90%, rgba(8, 122, 85, .1), transparent 28rem),
+        var(--bg);
+    }
+
+    main {
+      width: min(100%, 760px);
+      padding: clamp(22px, 5vw, 42px);
+      border: 1px solid var(--border);
+      border-radius: 24px;
+      background: var(--panel);
+      box-shadow: var(--shadow);
+    }
+
+    header { margin-bottom: 28px; }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      color: var(--accent);
+      background: color-mix(in srgb, var(--accent) 12%, transparent);
+      font: 700 12px/1.4 Consolas, monospace;
+      direction: ltr;
+    }
+
+    h1 { margin: 14px 0 8px; font-size: clamp(25px, 5vw, 38px); }
+    header p, .hint { color: var(--muted); line-height: 1.8; }
+
+    form { display: grid; gap: 18px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    label { display: grid; gap: 8px; font-size: 14px; font-weight: 700; }
+
+    input, select, textarea, button { min-width: 0; font: inherit; }
+
+    input, select, textarea {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      color: var(--text);
+      background: var(--field);
+      outline: none;
+      transition: border-color .15s, box-shadow .15s;
+    }
+
+    input:focus, select:focus, textarea:focus {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent);
+    }
+
+    input[dir="ltr"], textarea[dir="ltr"] { text-align: left; }
+    textarea { min-height: 125px; resize: vertical; line-height: 1.7; }
+
+    .token-row { position: relative; }
+    .token-row input { padding-left: 84px; }
+    .ghost {
+      position: absolute;
+      inset: 6px auto 6px 6px;
+      width: auto;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 8px;
+      color: var(--accent);
+      background: transparent;
+      cursor: pointer;
+    }
+
+    .token-info { min-height: 22px; margin-top: 7px; color: var(--muted); font-size: 12px; }
+
+    .submit {
+      min-height: 48px;
+      border: 0;
+      border-radius: 13px;
+      color: #fff;
+      background: var(--accent);
+      font-weight: 800;
+      cursor: pointer;
+      transition: background .15s, transform .15s;
+    }
+
+    .submit:hover { background: var(--accent-hover); }
+    .submit:active { transform: translateY(1px); }
+    .submit:disabled { opacity: .6; cursor: wait; }
+
+    .notice, .output {
+      margin-top: 20px;
+      padding: 14px 16px;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      line-height: 1.8;
+    }
+
+    .notice { color: var(--warning); background: var(--warning-bg); font-size: 13px; }
+    .output { display: none; white-space: pre-wrap; overflow-wrap: anywhere; direction: ltr; text-align: left; font: 13px/1.7 Consolas, monospace; }
+    .output.visible { display: block; }
+    .output.success { color: var(--success); background: var(--success-bg); }
+    .output.error { color: var(--error); background: var(--error-bg); }
+
+    details { margin-top: 16px; color: var(--muted); }
+    summary { cursor: pointer; font-weight: 700; }
+    pre { padding: 12px; overflow: auto; border-radius: 10px; background: var(--field); direction: ltr; text-align: left; }
+
+    @media (max-width: 620px) {
+      body { display: block; padding: 12px; }
+      main { width: 100%; min-width: 0; border-radius: 18px; }
+      .grid { grid-template-columns: 1fr; }
+      .grid, form, label, .token-row, details, pre { min-width: 0; max-width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <span class="eyebrow">JavaScript REST example</span>
+      <h1>آزمایش ارسال پیام دارکوب</h1>
+      <p>این صفحه همان قرارداد نمونهٔ JavaScript را مستقیماً از مرورگر آزمایش می‌کند. توکن در مرورگر ذخیره نمی‌شود.</p>
+    </header>
+
+    <form id="send-form">
+      <label>
+        آدرس سرور
+        <input id="server" name="server" type="url" dir="ltr" value="https://darkoob.yekaan.ir" required spellcheck="false">
+      </label>
+
+      <label>
+        توکن روبات
+        <span class="token-row">
+          <input id="token" name="token" type="password" dir="ltr" required autocomplete="off" spellcheck="false" placeholder="eyJ...">
+          <button class="ghost" id="toggle-token" type="button">نمایش</button>
+        </span>
+        <span class="token-info" id="token-info">توکن باید متعلق به حساب روبات باشد، نه گیرنده.</span>
+      </label>
+
+      <div class="grid">
+        <label>
+          نوع مقصد
+          <select id="kind" name="kind">
+            <option value="user">کاربر</option>
+            <option value="group">گروه / کانال</option>
+          </select>
+        </label>
+        <label>
+          نام کاربری یا کلید مقصد
+          <input id="recipient" name="recipient" dir="ltr" value="azadeh" required autocomplete="off" spellcheck="false">
+        </label>
+      </div>
+
+      <label>
+        متن پیام
+        <textarea id="message" name="message" required placeholder="پیام آزمایشی را وارد کنید…"></textarea>
+      </label>
+
+      <button class="submit" id="submit" type="submit">ارسال پیام آزمایشی</button>
+    </form>
+
+    <div class="notice">پاسخ خالی یا <code>OK</code> فقط پذیرش درخواست را نشان می‌دهد و تضمین تحویل به گیرنده نیست.</div>
+    <div id="output" class="output" role="status" aria-live="polite"></div>
+
+    <details>
+      <summary>نمایش آخرین درخواست بدون توکن</summary>
+      <pre id="request-preview">هنوز درخواستی ارسال نشده است.</pre>
+    </details>
+  </main>
+
+  <script>
+    const form = document.querySelector('#send-form');
+    const tokenInput = document.querySelector('#token');
+    const tokenInfo = document.querySelector('#token-info');
+    const toggleToken = document.querySelector('#toggle-token');
+    const submitButton = document.querySelector('#submit');
+    const output = document.querySelector('#output');
+    const requestPreview = document.querySelector('#request-preview');
+
+    function cleanToken(value) {
+      return value.trim().replace(/^Bearer\s+/i, '').replace(/^['"]|['"]$/g, '');
+    }
+
+    function tokenSubject(token) {
+      try {
+        const part = token.split('.')[1];
+        if (!part) return null;
+        const normalized = part.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, '=');
+        const bytes = Uint8Array.from(atob(padded), character => character.charCodeAt(0));
+        const payload = JSON.parse(new TextDecoder().decode(bytes));
+        return payload.sub || payload.Subject || null;
+      } catch {
+        return null;
+      }
+    }
+
+    function updateTokenInfo() {
+      const subject = tokenSubject(cleanToken(tokenInput.value));
+      tokenInfo.textContent = subject
+        ? `مالک توکن: ${subject}`
+        : 'توکن باید متعلق به حساب روبات باشد، نه گیرنده.';
+    }
+
+    function showResult(kind, text) {
+      output.className = `output visible ${kind}`;
+      output.textContent = text;
+    }
+
+    toggleToken.addEventListener('click', () => {
+      const visible = tokenInput.type === 'text';
+      tokenInput.type = visible ? 'password' : 'text';
+      toggleToken.textContent = visible ? 'نمایش' : 'پنهان';
+    });
+
+    tokenInput.addEventListener('input', updateTokenInfo);
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      output.className = 'output';
+
+      const server = document.querySelector('#server').value.trim().replace(/\/+$/, '');
+      const token = cleanToken(tokenInput.value);
+      const kind = document.querySelector('#kind').value;
+      const recipient = document.querySelector('#recipient').value.trim();
+      const message = document.querySelector('#message').value.trim();
+
+      try {
+        const parsedServer = new URL(server);
+        if (!['http:', 'https:'].includes(parsedServer.protocol)) {
+          throw new Error('آدرس سرور باید با http یا https شروع شود.');
+        }
+        if (!token || !recipient || !message) {
+          throw new Error('توکن، مقصد و متن پیام الزامی است.');
+        }
+
+        const sender = tokenSubject(token)?.split('@')[0];
+        const recipients = recipient.split(';').map(value => value.trim());
+        if (kind === 'user' && sender && recipients.includes(sender)) {
+          throw new Error(`مالک توکن (${sender}) نمی‌تواند به خودش پیام بفرستد.`);
+        }
+
+        const payload = kind === 'group'
+          ? { body: message, entity: recipient }
+          : { body: message, to: recipient, user: recipient };
+        const url = `${server}/SendMessage`;
+
+        requestPreview.textContent = JSON.stringify({
+          url,
+          method: 'POST',
+          headers: { Authorization: 'Bearer [hidden]', 'Content-Type': 'application/json; charset=utf-8' },
+          body: payload,
+        }, null, 2);
+
+        submitButton.disabled = true;
+        submitButton.textContent = 'در حال ارسال…';
+
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 30000);
+        let response;
+        try {
+          response = await fetch(url, {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              'Content-Type': 'application/json; charset=utf-8',
+              Accept: 'application/json',
+            },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+        } finally {
+          clearTimeout(timeout);
+        }
+
+        const body = (await response.text()).trim();
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}: ${body || response.statusText}`);
+        }
+
+        const warning = sender && !/^(agent_|robot_|assistant_)/.test(sender)
+          ? `\nهشدار: نام مالک توکن (${sender}) پیشوند استاندارد روبات ندارد.`
+          : '';
+        const detail = body && body !== 'OK' ? `\n\nپاسخ سرور:\n${body}` : '';
+        showResult('success', `HTTP ${response.status}\nدرخواست توسط سرور پذیرفته شد؛ تحویل نهایی را در حساب گیرنده بررسی کنید.${warning}${detail}`);
+      } catch (error) {
+        const message = error.name === 'AbortError'
+          ? 'مهلت ۳۰ ثانیه‌ای درخواست تمام شد.'
+          : error.message;
+        showResult('error', `ارسال ناموفق بود.\n${message}\n\nاگر مرورگر خطای Failed to fetch نشان می‌دهد، تنظیم CORS سرور را بررسی کنید.`);
+      } finally {
+        submitButton.disabled = false;
+        submitButton.textContent = 'ارسال پیام آزمایشی';
+      }
+    });
+  </script>
+</body>
+</html>

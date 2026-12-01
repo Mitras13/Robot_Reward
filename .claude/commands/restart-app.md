@@ -31,8 +31,8 @@ description: Safely restart the persistent app (main.py) after a code change - c
 3. **تایید کن که واقعاً بالا آمده:**
    - چند ثانیه صبر کن، بعد `cat main.pid` را با pid قبلی مقایسه کن
      (باید فرق کرده باشد).
-   - `curl http://127.0.0.1:8765/api/state` و
-     `curl http://127.0.0.1:8765/settings` را بزن، هر دو باید ۲۰۰ برگردانند.
+   - `curl http://127.0.0.1:8770/api/state` و
+     `curl http://127.0.0.1:8770/settings` را بزن، هر دو باید ۲۰۰ برگردانند.
 
 اگر هرکدام از این چک‌ها fail شد، به کاربر بگو دقیقاً کجا گیر کرد - خودسرانه
 تلاش دوباره یا force-kill نکن.

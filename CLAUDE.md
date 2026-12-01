@@ -18,6 +18,24 @@
 
 ## نقشه‌ی معماری
 
+```mermaid
+flowchart TD
+    Main[main.py] --> Tick[tick.py]
+    Main --> Tokens[بررسی توکن‌ها]
+    Main --> Panel[پنل Flask]
+    Main --> Sender[ترد ارسال]
+    Config[config/rewards.csv] --> Tick
+    Tick --> Runner[core/reward_runner.py]
+    Runner --> Download[API_Downloader]
+    Runner --> Campaign[محاسبه و ساخت پیام در Rewards]
+    Runner --> Outbox[صف پایدار ارسال]
+    Outbox --> Sender
+    Panel --> Drafts[پیش‌نویس دستی و پیش‌نمایش CSV]
+    Drafts --> DraftStore[(SQLite پیش‌نویس‌ها)]
+    Panel --> Broadcast[پیام انبوه]
+    Broadcast --> Jobs[core/broadcast_jobs.py]
+```
+
 ```
 main.py            نقطه‌ی ورود واقعی - فرآیند دائمی. سه ترد پس‌زمینه
                     (تیک هر ۲ ثانیه، چک توکن هر ۱۵ دقیقه، ترد سندر) را
@@ -71,6 +89,10 @@ logs/               همه‌چیز runtime - machine-local، هیچ‌وقت co
 - **قرارداد git** - [.claude/rules/git-conventions.md](.claude/rules/git-conventions.md)
 - **مرز دامنه‌ی کار AI** (معماری vs. کار روی یک پاداش) -
   [.claude/rules/scope-boundaries.md](.claude/rules/scope-boundaries.md)
+
+- **پورت‌های ممنوع روی این سرور**: هیچ پنل یا سرویسی نباید روی `8765`،
+  `5000`، `9000` یا `8080` بالا بیاید (قبلاً استفاده شده‌اند). پنل همین پروژه
+  روی `8770` است (`DASHBOARD_PORT` در `main.py`).
 
 ## دستورات رایج
 

@@ -79,11 +79,12 @@ def tick():
     now_j = jdatetime.datetime.now()
     rewards = load_rewards()
     active = [r for r in rewards if is_enabled(r)]
+    companies = {r["id"]: r["company"] for r in active}
 
     for reward_id, slot in reward_runner.due_reward_ids(active, now_j):
         threading.Thread(
             target=reward_runner.run_reward,
-            args=(reward_id, slot, now_j),
+            args=(reward_id, slot, now_j, companies[reward_id]),
             daemon=True,
             name=f"reward-{reward_id}-{slot}",
         ).start()

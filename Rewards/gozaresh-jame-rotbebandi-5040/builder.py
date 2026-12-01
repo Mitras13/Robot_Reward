@@ -28,9 +28,11 @@ def _rank_desc(series):
 
 
 def build(raw_paths, slot_jdt):
+    from Rewards import _invoices as inv
+
     from . import requirements as req
 
-    df = pd.read_csv(raw_paths["SP.54.SPK"], encoding="utf-8-sig", usecols=_RAW_COLUMNS)
+    df = inv.spk_like(raw_paths, "54", *req.period_for_slot(slot_jdt))[_RAW_COLUMNS]
     df = df.rename(columns={"AAName": "کارشناس"})
 
     df["paid_coe"] = pd.to_numeric(df["paid_coe"], errors="coerce").fillna(0.0)

@@ -254,6 +254,7 @@ def render(report, reward_id, slot):
             contact=group_name,
             text=caption,
             image=pdf_path,
+            report_destination=True,
         )
         for group_name in _RECIPIENTS
     ]

@@ -36,6 +36,8 @@ import os
 
 from core import scheduling, slot_log, live_state
 from core.errors import RewardConfigError
+from core.reward_helpers import norm_name
+from Rewards import _invoices as invoices
 from Senders import sender_thread
 
 logger = logging.getLogger("core.reward_runner")
@@ -77,8 +79,20 @@ def load_schedule(reward_id):
         raise RewardConfigError(f"schedule.csv not found for reward '{reward_id}' (expected {path})")
     with open(path, encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
-    for row in rows:
+    for row_number, row in enumerate(rows, start=2):
         row["reward_id"] = reward_id  # core.scheduling filters rows by this key
+        # Validate each row at load time so a malformed schedule is isolated
+        # to its own reward and never takes down the dashboard aggregation.
+        if not row.get("days", "").strip():
+            raise RewardConfigError(
+                f"empty 'days' field in {path} at CSV row {row_number}"
+            )
+        try:
+            scheduling.expand_times(row.get("times", ""))
+        except RewardConfigError as exc:
+            raise RewardConfigError(
+                f"invalid schedule in {path} at CSV row {row_number}: {exc}"
+            ) from exc
     return rows
 
 
@@ -91,6 +105,13 @@ def due_reward_ids(reward_rows, now_j):
     missed (catch-up-once) is recorded as "skipped" here, never replayed.
     A reward with a missing/broken schedule.csv is logged loudly and
     skipped for this tick - never crashes the loop.
+
+    A due slot is marked "running" right here, before being handed back to
+    tick.py to spawn its thread (not inside run_reward() itself) - closes a
+    race where two consecutive ticks (~2s apart) could both see the same
+    slot as not-yet-attempted if the first tick's spawned thread hadn't
+    reached its own "running" write yet, causing the same slot to run (and
+    send) twice (1405/07/20 incident, padash-supervisor-hamkadeh-goroh1).
     """
     already_run = slot_log.load_today(now_j)
     due = []
@@ -112,11 +133,45 @@ def due_reward_ids(reward_rows, now_j):
             slot_log.record(reward_id, missed_slot, now_j, "skipped", "missed - catch-up-once")
 
         if slot:
+            slot_log.record(reward_id, slot, now_j, "running")
             due.append((reward_id, slot))
     return due
 
 
-def run_reward(reward_id, slot, now_j):
+def _download(requirement, reward_id):
+    name = requirement["downloader"]
+    live_state.start_download(name, reward_id)
+    try:
+        downloader = importlib.import_module(f"API_Downloader.{name}")
+        return downloader.fetch(None, requirement["period_start"], requirement["period_end"])
+    finally:
+        live_state.finish_download(name)
+
+
+def _verified_messages(messages, raw_paths, company_name, reward_id, slot_jdt):
+    if all(message.report_destination for message in messages):
+        return messages
+    company = {"5040": "54", "۵۰۴۰": "54", "همکده": "HK"}.get(company_name)
+    if company is None:
+        raise RewardConfigError(f"Unknown company for personal reward recipients: {company_name!r}")
+    source = invoices.SELLERS[company]
+    path = raw_paths.get(source)
+    if path is None:
+        start = slot_jdt.replace(hour=0, minute=0, second=0, microsecond=0)
+        path = _download(invoices.seller_requirement(company, start, slot_jdt), reward_id)
+    roster = invoices.load_sellers(path, company)
+    allowed = set(invoices.sales_experts(roster, company)["seller"].map(norm_name))
+    verified = [
+        message for message in messages
+        if message.report_destination or norm_name(message.panel_user_id) in allowed
+    ]
+    if len(verified) != len(messages):
+        logger.warning("'%s': excluded %d messages without a verified sales recipient",
+                       reward_id, len(messages) - len(verified))
+    return verified
+
+
+def run_reward(reward_id, slot, now_j, company_name=None):
     """
     Runs reward_id's full pipeline for `slot`. Must never raise - a bug in
     one reward's folder must never take down the tick loop or any other
@@ -124,7 +179,7 @@ def run_reward(reward_id, slot, now_j):
     main.tick()).
     """
     slot_jdt = scheduling.slot_to_jdatetime(now_j, slot)
-    slot_log.record(reward_id, slot, now_j, "running")
+    # "running" already recorded by due_reward_ids() before this thread was spawned.
     live_state.start_reward(reward_id)
     logger.info("'%s' slot %s: starting", reward_id, slot)
 
@@ -138,17 +193,12 @@ def run_reward(reward_id, slot, now_j):
         raw_paths = {}
         for req in requirements:
             downloader_name = req["downloader"]
-            live_state.start_download(downloader_name, reward_id)
-            try:
-                downloader_module = importlib.import_module(f"API_Downloader.{downloader_name}")
-                raw_paths[downloader_name] = downloader_module.fetch(
-                    None, req["period_start"], req["period_end"]
-                )
-            finally:
-                live_state.finish_download(downloader_name)
+            raw_paths[downloader_name] = _download(req, reward_id)
 
         report = builder_mod.build(raw_paths, slot_jdt)
-        messages = render_mod.render(report, reward_id, slot)
+        messages = _verified_messages(
+            render_mod.render(report, reward_id, slot), raw_paths, company_name, reward_id, slot_jdt
+        )
         _write_message_audit(reward_id, slot_jdt, messages)
 
     except Exception as e:

@@ -1,0 +1,6 @@
+days,times
+month:3,20:00
+month:4|month:5|month:6|month:7|month:8|month:9|month:10|month:11|month:12|month:13,09:00|12:00|17:00
+month:14|month:15|month:16|month:17|month:18|month:19,09:00|12:00|15:00|18:00
+month:20,09:00|12:00|15:00|18:00|21:00
+month:21,00:00
