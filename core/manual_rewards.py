@@ -40,6 +40,7 @@ def list_rewards(path=None):
     result = []
     for row in rows:
         settings = json.loads(row["settings"])
+        settings["report_title"] = row["name"]
         result.append({
             "id": f"manual-reward-{row['id']}", "draft_id": row["id"], "name": row["name"],
             "company": {"54": "5040", "HK": "همکده"}.get(settings.get("company"), ""),
@@ -80,9 +81,20 @@ def messages(settings, raw_paths, reward_id, slot, slot_jdt):
     if not raw_paths:
         return []
     company = settings["company"]
-    result = preview(settings, raw_paths[invoices.INVOICES[company]],
+    mode = settings.get("send_mode", "personal")
+    calculation = {**settings, "audience": "eligible"} if mode == "report" else settings
+    result = preview(calculation, raw_paths[invoices.INVOICES[company]],
                      raw_paths[invoices.SELLERS[company]], cutoff=slot_jdt)
-    return [
+    rendered = [
         OutboundMessage(reward_id, slot, row["person"], "", row["person"], row["message"])
-        for row in result if row["message"]
+        for row in result if mode != "report" and row["message"]
     ]
+    if mode != "personal":
+        from Rewards import _manual_reward_report
+        from ui.services.reward_draft_rules import period_bounds
+
+        start, end = period_bounds(settings)
+        rendered.extend(_manual_reward_report.messages(
+            settings, result, reward_id, slot, slot_jdt, start, min(end, slot_jdt)
+        ))
+    return rendered

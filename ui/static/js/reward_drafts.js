@@ -9,7 +9,14 @@ const config = {
 
 function refresh() {
   const fields = form.elements;
-  const customAudience = fields.audience.value === 'custom';
+  const reportDelivery = fields.send_mode.value !== 'personal';
+  const personalDelivery = fields.send_mode.value !== 'report';
+  document.getElementById('report-delivery-fields').hidden = !reportDelivery;
+  document.getElementById('personal-delivery').hidden = !personalDelivery;
+  fields.report_recipients.required = reportDelivery;
+  fields.report_recipients.disabled = !reportDelivery;
+  for (const format of form.querySelectorAll('[name=report_formats]')) format.disabled = !reportDelivery;
+  const customAudience = personalDelivery && fields.audience.value === 'custom';
   document.getElementById('message-people').hidden = !customAudience;
   fields.message_people.required = customAudience;
   const metric = fields.metric.value;

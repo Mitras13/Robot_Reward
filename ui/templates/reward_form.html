@@ -50,7 +50,25 @@
   <small id="pack-example">مثال: برای بستهٔ ۲ واحدی با پاداش ۱۵۰٬۰۰۰ تومان، ۴ واحد در یک فاکتور یعنی ۲ بسته و ۳۰۰٬۰۰۰ تومان پاداش. واحد باقی‌مانده در همان فاکتور پاداش ندارد.</small>
 </div>
 </div></section>
-<section><h2>پیام شخصی</h2><fieldset><legend>پیام برای چه کسانی آماده شود؟</legend><div class="inline">
+<section id="reward-delivery">
+  <h2>ارسال گزارش</h2>
+  <label>چه چیزی ارسال شود؟<select name="send_mode">
+    {% for value,label in [('personal','فقط پیام شخصی کارشناسان'),('report','فقط فایل گزارش'),('both','فایل گزارش و پیام شخصی کارشناسان')] %}
+    <option value="{{value}}" {{'selected' if settings.send_mode|default('personal')==value}}>{{label}}</option>
+    {% endfor %}
+  </select></label>
+  <div id="report-delivery-fields">
+    <fieldset><legend>قالب گزارش</legend><div class="inline">
+      {% for value,label in [('xlsx','اکسل'),('pdf','PDF')] %}
+      <label><input type="checkbox" name="report_formats" value="{{value}}" {{'checked' if value in settings.report_formats|default([])}}> {{label}}</label>
+      {% endfor %}
+    </div></fieldset>
+    {% set recipients = settings.report_recipients|default([]) %}
+    <label>گیرندگان فایل گزارش<textarea name="report_recipients" placeholder="میترا سرخوش">{{ recipients if recipients is string else recipients|map(attribute=0)|join('\n') }}</textarea>
+    <small>نام دقیق هر گیرنده را مطابق دفترچهٔ ربات در یک خط وارد کنید. گزارش ردیف‌های دارای رتبه را شامل می‌شود.</small></label>
+  </div>
+</section>
+<section id="personal-delivery"><h2>پیام شخصی</h2><fieldset><legend>پیام برای چه کسانی آماده شود؟</legend><div class="inline">
 {% for id,label in [('eligible','فقط مشمولان'),('all','همهٔ کارشناسان گزارش'),('custom','دلخواه')] %}<label class="choice"><input type="radio" name="audience" value="{{id}}" {{'checked' if settings.audience|default('eligible')==id}}> {{label}}</label>{% endfor %}
 </div></fieldset>
 <label id="message-people" {% if settings.audience != 'custom' %}hidden{% endif %}>نام کارشناسان دلخواه
@@ -63,7 +81,7 @@
 <p class="preview" id="message-preview" aria-label="نمونهٔ متن پیام"></p></section>
 <section id="reward-schedule">
   <h2>بازه و ساعت ارسال پاداش</h2>
-  <p>در هر روز از این بازه، پیام شخصی پاداش در ساعت‌های انتخابی به وقت تهران در صف ارسال قرار می‌گیرد.</p>
+  <p>در هر روز از این بازه، خروجی انتخاب‌شده در ساعت‌های تعیین‌شده به وقت تهران در صف ارسال قرار می‌گیرد.</p>
   <div class="grid">
     <label>اولین روز ارسال<input name="send_from" dir="ltr" placeholder="1405/09/10" value="{{ settings.send_from|default('') }}"></label>
     <label>آخرین روز ارسال<input name="send_to" dir="ltr" placeholder="1405/09/12" value="{{ settings.send_to|default('') }}"></label>

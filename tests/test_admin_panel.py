@@ -162,6 +162,63 @@ def test_manual_reward_schedule_appears_and_uses_existing_runner(app, monkeypatc
     assert tick.tick() == []
 
 
+def test_manual_report_schedule_queues_selected_files_without_personal_messages(app, monkeypatch, tmp_path):
+    from openpyxl import load_workbook
+    from core import manual_rewards, reward_runner
+    from Rewards import _manual_reward_report
+    from Senders import payamresan
+    from ui.services import reward_draft_rules
+
+    client = app.test_client()
+    register(client)
+    now = jdatetime.datetime(1405, 9, 10, 10)
+    monkeypatch.setattr(manual_rewards, 'tehran_now', lambda: now)
+    monkeypatch.setattr(payamresan, '_load_chat_directory', lambda: {'میترا سرخوش': 'msarkhosh'})
+    draft = {
+        'csrf': csrf(client), 'name': 'پاداش گزارش آزمایشی', 'company': '54',
+        'kind': 'both', 'basis': 'collection', 'audience': 'custom',
+        'message_people': 'میترا سرخوش', 'metric': 'invoice',
+        'from': '1405/09/09', 'to': '1405/09/10',
+        'payout': 'report', 'send_mode': 'report', 'report_formats': ['xlsx', 'pdf'],
+        'report_recipients': 'میترا سرخوش',
+        'enabled': '1', 'send_from': '1405/09/10', 'send_to': '1405/09/10', 'times': '11:00',
+    }
+    index = '/settings/reward-drafts'
+    assert client.post(index, data={**draft, 'report_formats': []}).status_code == 400
+    assert client.post(index, data={**draft, 'report_recipients': 'نام نامعتبر'}).status_code == 400
+    assert client.post(index, data=draft).status_code == 303
+    page = client.get('/settings?draft=1')
+    assert 'name="report_recipients"' in page.text and 'میترا سرخوش' in page.text
+    settings = manual_rewards.list_rewards(app.config['REWARD_DRAFT_DB'])[0]['manual_settings']
+    assert settings['audience'] == 'eligible' and settings['message_people'] == []
+    assert settings['report_recipients'] == [['میترا سرخوش', 'msarkhosh']]
+
+    calculation = Mock(return_value=[{
+        'rank': 1, 'person': 'کارشناس الف', 'count': 4, 'score': 4,
+        'commission': None, 'amount': 0, 'message': 'این پیام شخصی نباید وارد صف شود',
+    }])
+    monkeypatch.setattr(reward_draft_rules, 'preview', calculation)
+    monkeypatch.setattr(_manual_reward_report, 'OUTPUTS', tmp_path)
+    monkeypatch.setattr(_manual_reward_report, '_write_pdf', Mock())
+    monkeypatch.setattr(reward_runner, '_download', Mock(return_value='csv-path'))
+    monkeypatch.setattr(reward_runner, '_write_message_audit', Mock())
+    monkeypatch.setattr(reward_runner.slot_log, 'record', Mock())
+    enqueue = Mock()
+    monkeypatch.setattr(reward_runner.sender_thread, 'submit', enqueue)
+    reward_runner.run_reward('manual-reward-1', '11:00', now.replace(hour=11), '5040', settings)
+    enqueue.assert_called_once()
+    pdf, xlsx = enqueue.call_args.args[0]
+    assert all(m.report_destination and m.chat_user_id == 'msarkhosh' for m in (pdf, xlsx))
+    assert pdf.image.endswith('.pdf') and xlsx.image.endswith('.xlsx')
+    _manual_reward_report._write_pdf.assert_called_once()
+    workbook = load_workbook(xlsx.image, read_only=True)
+    try:
+        assert any(row[:3] == (1, 'کارشناس الف', 4) and row[-1] == 0
+                   for row in workbook.active.values)
+    finally:
+        workbook.close()
+
+
 def test_5040_product_rates_accept_invoice_codes_and_use_complete_packs(app):
     from Rewards import _invoices
 

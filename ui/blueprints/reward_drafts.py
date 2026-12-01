@@ -7,6 +7,7 @@ from pandas.errors import EmptyDataError, ParserError
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from core import manual_rewards
+from Senders import payamresan
 from ui.services import reward_draft_rules as rules
 
 bp = Blueprint("reward_drafts", __name__, url_prefix="/settings/reward-drafts")
@@ -48,6 +49,9 @@ def render_editor(row=None, settings=None, error=None, result=None):
 def save(row=None):
     try:
         name, settings = rules.validate_draft(request.form)
+        directory = (payamresan._load_chat_directory()
+                     if request.form.get("send_mode") in ("report", "both") else {})
+        settings.update(rules.validate_delivery(request.form, directory))
         settings.update(rules.validate_schedule(request.form, settings, manual_rewards.tehran_now()))
     except ValueError as error:
         return render_editor(row, rules.form_values(request.form), str(error)), 400

@@ -260,7 +260,32 @@ def form_values(form):
     values["message_people"] = form.get("message_people", "").splitlines()
     values["tiers"] = list(zip_longest(form.getlist("tier_rank"), form.getlist("tier_increase"), fillvalue=""))
     values["rate_rows"] = entered_rate_rows(form)
+    values["report_formats"] = form.getlist("report_formats")
     return values
+
+
+def validate_delivery(form, directory):
+    mode = form.get("send_mode", "personal")
+    if mode not in ("personal", "report", "both"):
+        raise ValueError("نوع ارسال پاداش را انتخاب کنید.")
+    if mode == "personal":
+        return {"send_mode": mode}
+    formats = set(form.getlist("report_formats"))
+    if not formats or formats - {"xlsx", "pdf"}:
+        raise ValueError("حداقل یکی از قالب‌های اکسل و PDF را برای ارسال گزارش انتخاب کنید.")
+    names = list(dict.fromkeys(line.strip() for line in
+                              form.get("report_recipients", "").splitlines() if line.strip()))
+    if not names or len(names) > 20:
+        raise ValueError("برای گزارش بین یک تا بیست گیرنده وارد کنید.")
+    unknown = [name for name in names if not directory.get(name)]
+    if unknown:
+        raise ValueError("این مقصدهای گزارش در دفترچهٔ ربات ثبت نشده‌اند: " + "، ".join(unknown))
+    recipients = {}
+    for name in names:
+        username = directory[name]
+        recipients.setdefault(username.casefold(), [name, username])
+    return {"send_mode": mode, "report_formats": sorted(formats),
+            "report_recipients": list(recipients.values())}
 
 
 def validate_schedule(form, settings, now):
@@ -285,8 +310,8 @@ def validate_schedule(form, settings, now):
     send_from, send_to = first.strftime("%Y/%m/%d"), last.strftime("%Y/%m/%d")
     scheduled_at = now.strftime("%Y/%m/%d %H:%M")
     if enabled:
-        if settings["payout"] == "report":
-            raise ValueError("ارسال زمان‌بندی‌شده برای پیام شخصی است. برای حالت فقط گزارش، ارسال را غیرفعال کنید.")
+        if settings["payout"] == "report" and settings.get("send_mode", "personal") != "report":
+            raise ValueError("برای مدل «فقط رتبه‌بندی و گزارش»، نوع ارسال را «فقط فایل گزارش» انتخاب کنید.")
         final_slot = f"{send_to} {slots[-1]}"
         if final_slot <= scheduled_at or final_slot < period_bounds(settings)[0].strftime("%Y/%m/%d %H:%M"):
             raise ValueError("حداقل یک نوبت ارسال در آینده و پس از شروع بازهٔ محاسبه تعیین کنید.")
@@ -301,6 +326,8 @@ def validate_draft(form):
     settings = {key: form.get(key, "").strip() for key in (
         "company", "kind", "basis", "from", "to", "audience", "message"
     )}
+    if form.get("send_mode") == "report":
+        settings["audience"] = "eligible"
     name = form.get("name", "").strip()
     metric = form.get("metric", "invoice")
     if (not name or settings["company"] not in COMPANIES
