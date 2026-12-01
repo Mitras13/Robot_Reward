@@ -2,6 +2,7 @@
 {% set selected_metric = settings.metric|default("coefficient") if not editing else settings.metric|default("invoice") %}
 <form id="campaign" method="post" action="{{ form_action }}">
 <input type="hidden" name="csrf" value="{{csrf_token()}}">
+{% if edit_version %}<input type="hidden" name="edit_version" value="{{ edit_version }}">{% endif %}
 <section><h2>مشخصات پاداش</h2><div class="grid">
 <label class="full">نام پاداش<input name="name" value="{{settings.get('name', editing.name if editing else '')}}" placeholder="مثلاً پاداش وصول آذر ۵۰۴۰" required></label>
 <label>شرکت<select name="company">{% for id,name in companies.items() %}<option value="{{id}}" {{'selected' if id==selected_company}}>{{name}}</option>{% endfor %}</select></label>
@@ -96,14 +97,18 @@
 <section id="reward-schedule">
   <h2>بازه و ساعت ارسال پاداش</h2>
   <p>در هر روز از این بازه، خروجی انتخاب‌شده در ساعت‌های تعیین‌شده به وقت تهران در صف ارسال قرار می‌گیرد.</p>
-  {% if finished %}<small>نوبت قبلی پایان یافته است. برای اجرای دوباره، نوبتی در آینده ثبت کنید و تیک فعال‌سازی را بزنید.</small>{% endif %}
+  {% if finished %}<small>نوبت قبلی پایان یافته است. برای اجرای دوباره، نوبتی در آینده انتخاب کنید.</small>{% endif %}
   <div class="grid">
     <label>اولین روز ارسال<input name="send_from" dir="ltr" placeholder="1405/09/10" value="{{ settings.send_from|default('') }}"></label>
     <label>آخرین روز ارسال<input name="send_to" dir="ltr" placeholder="1405/09/12" value="{{ settings.send_to|default('') }}"></label>
     {% set times = settings.times|default('') %}
     <label class="full">ساعت‌های ارسال<input name="times" dir="ltr" placeholder="09:00, 17:30" value="{{ times if times is string else times|join(', ') }}"><small>ساعت‌ها را با ویرگول جدا کنید. برای ارسال دوباره، یک ساعت آینده انتخاب کنید.</small></label>
   </div>
-  <label><input type="checkbox" name="enabled" value="1" {{ 'checked' if settings.enabled }}> فعال‌کردن ارسال زمان‌بندی‌شده با ذخیره</label>
+  <small>برای ثبت نوبت جدید، «ذخیره و فعال‌سازی ارسال» را بزنید.</small>
 </section>
-<div class="actions">{% if editing %}<a class="button" href="{{url_for('settings.settings_page', draft=editing.id, _anchor='reward-editor')}}">انصراف</a>{% endif %}<button class="primary">{{'ذخیرهٔ تغییرات' if editing else 'ذخیرهٔ پاداش'}}</button></div>
+<div class="actions">
+  {% if editing %}<a class="button" href="{{url_for('settings.settings_page', draft=editing.id, _anchor='reward-editor')}}">انصراف</a>{% endif %}
+  <button class="btn" name="save_action" value="draft">ذخیره بدون ارسال</button>
+  <button class="primary" name="save_action" value="activate">ذخیره و فعال‌سازی ارسال</button>
+</div>
 </form>

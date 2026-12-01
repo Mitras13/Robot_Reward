@@ -11,6 +11,7 @@ import queue
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 import jdatetime
@@ -83,6 +84,11 @@ class OutboxTest(unittest.TestCase):
         recovered, _ = sender_thread._queue.get_nowait()
         self.assertEqual(payamresan.compute_run_id(sender_thread._to_rendered(original)),
                          payamresan.compute_run_id(sender_thread._to_rendered(recovered)))
+
+    def test_manual_reward_occurrences_with_identical_text_have_distinct_run_ids(self):
+        first = replace(msg(), occurrence_id="manual-reward-1:140509100900")
+        next_day = replace(first, occurrence_id="manual-reward-1:140509110900")
+        self.assertNotEqual(sender_thread._batch_run_id([first]), sender_thread._batch_run_id([next_day]))
 
     def test_completed_batch_with_a_failure_is_archived_on_startup(self):
         messages = [msg(), msg(contact="رضا")]

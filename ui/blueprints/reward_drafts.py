@@ -1,6 +1,7 @@
 """Authenticated manual reward editing and CSV preview routes."""
 import json
 from contextlib import closing
+from hashlib import sha256
 
 from flask import Blueprint, abort, current_app, redirect, render_template, request, url_for
 from pandas.errors import EmptyDataError, ParserError
@@ -23,6 +24,10 @@ def read_draft(conn, draft_id):
     if row is None:
         abort(404)
     return row
+
+
+def edit_version(row):
+    return sha256(f"{row['name']}\n{row['settings']}".encode("utf-8")).hexdigest()
 
 
 def render_settings(draft_id=None, saved=False):
@@ -51,6 +56,7 @@ def render_editor(row=None, settings=None, error=None, result=None, saved=False)
     return render_template("settings.html", active="/settings", editing=row, settings=settings or {},
                            error=error, result=result, drafts=drafts,
                            saved=saved, finished=finished,
+                           edit_version=edit_version(row) if row else "",
                            report_contacts=sorted(payamresan._load_chat_directory()),
                            form_action=form_action, companies=rules.COMPANIES,
                            kinds=rules.KINDS, basis=rules.BASIS, metrics=rules.METRICS,
@@ -59,23 +65,41 @@ def render_editor(row=None, settings=None, error=None, result=None, saved=False)
 
 
 def save(row=None):
+    form = request.form.copy()
+    action = form.get("save_action")
+    if action in ("draft", "activate"):
+        form["enabled"] = "1" if action == "activate" else ""
+    activating = form.get("enabled") == "1"
+    if row and form.get("edit_version") and form["edit_version"] != edit_version(row):
+        return render_editor(row, rules.form_values(form),
+                             "پاداش هم‌زمان در صفحه‌ای دیگر تغییر کرده است. تغییرات را بررسی کنید و دوباره ذخیره کنید."), 409
     try:
-        name, settings = rules.validate_draft(request.form)
+        name, settings = rules.validate_draft(form)
         directory = (payamresan._load_chat_directory()
-                     if request.form.get("send_mode") in ("report", "both") else {})
-        settings.update(rules.validate_delivery(request.form, directory))
-        settings.update(rules.validate_schedule(request.form, settings, manual_rewards.tehran_now()))
+                     if form.get("send_mode") in ("report", "both") else {})
+        settings.update(rules.validate_delivery(form, directory, activating=activating))
+        previous = json.loads(row["settings"]) if row else None
+        settings.update(rules.validate_schedule(form, settings, manual_rewards.tehran_now(), previous))
     except ValueError as error:
         current_app.logger.info("Reward draft %s not saved: %.250s", row["id"] if row else "new", str(error))
-        return render_editor(row, rules.form_values(request.form), str(error)), 400
+        return render_editor(row, rules.form_values(form), str(error)), 400
     payload = json.dumps(settings, ensure_ascii=False)
+    conflict = None
     with closing(database()) as conn, conn:
         if row:
-            conn.execute("UPDATE reward_drafts SET name=?,settings=? WHERE id=?", (name, payload, row["id"]))
+            updated = conn.execute(
+                "UPDATE reward_drafts SET name=?,settings=? WHERE id=? AND name=? AND settings=?",
+                (name, payload, row["id"], row["name"], row["settings"]),
+            ).rowcount
+            if not updated:
+                conflict = read_draft(conn, row["id"])
             draft_id = row["id"]
         else:
             draft_id = conn.execute("INSERT INTO reward_drafts(name,settings) VALUES(?,?)",
                                     (name, payload)).lastrowid
+    if conflict is not None:
+        return render_editor(conflict, rules.form_values(form),
+                             "پاداش هم‌زمان تغییر کرده است. تغییرات را بررسی کنید و دوباره ذخیره کنید."), 409
     return redirect(url_for("settings.settings_page", draft=draft_id, saved=1, _anchor="reward-editor"), code=303)
 
 

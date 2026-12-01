@@ -3,6 +3,7 @@
 import json
 import sqlite3
 from contextlib import closing
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -97,4 +98,5 @@ def messages(settings, raw_paths, reward_id, slot, slot_jdt):
         rendered.extend(_manual_reward_report.messages(
             settings, result, reward_id, slot, slot_jdt, start, min(end, slot_jdt)
         ))
-    return rendered
+    occurrence = f"{reward_id}:{slot_jdt.strftime('%Y%m%d%H%M')}"
+    return [replace(message, occurrence_id=occurrence) for message in rendered]

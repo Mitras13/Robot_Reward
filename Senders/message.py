@@ -46,3 +46,4 @@ class OutboundMessage:
     sender_version: str = ""
     broadcast_id: str = ""
     report_destination: bool = False
+    occurrence_id: str = ""

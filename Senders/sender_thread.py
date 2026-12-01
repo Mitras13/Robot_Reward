@@ -204,6 +204,8 @@ def _batch_run_id(messages):
     fingerprint = payamresan.compute_run_id(_to_rendered(messages))
     if messages[0].broadcast_id:
         return hashlib.sha256((messages[0].broadcast_id+fingerprint).encode()).hexdigest()[:12]
+    if messages[0].occurrence_id:
+        return hashlib.sha256(f"{messages[0].occurrence_id}:{fingerprint}".encode()).hexdigest()[:12]
     return fingerprint
 
 

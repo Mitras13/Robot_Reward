@@ -265,21 +265,21 @@ def form_values(form):
     return values
 
 
-def validate_delivery(form, directory):
+def validate_delivery(form, directory, *, activating=True):
     mode = form.get("send_mode", "personal")
     if mode not in ("personal", "report", "both"):
         raise ValueError("نوع ارسال پاداش را انتخاب کنید.")
     if mode == "personal":
         return {"send_mode": mode}
     formats = set(form.getlist("report_formats"))
-    if not formats or formats - {"xlsx", "pdf"}:
+    if formats - {"xlsx", "pdf"} or (activating and not formats):
         raise ValueError("حداقل یکی از قالب‌های اکسل و PDF را برای ارسال گزارش انتخاب کنید.")
     names = list(dict.fromkeys(
         line.strip() for value in form.getlist("report_recipients")
         for line in value.splitlines() if line.strip()
     ))
-    if not names or len(names) > 20:
-        raise ValueError("برای گزارش بین یک تا بیست گیرنده وارد کنید.")
+    if len(names) > 20 or (activating and not names):
+        raise ValueError("در بخش «گیرندگان فایل گزارش» حداقل یک نام از فهرست انتخاب کنید یا یوزرنیم دقیق را با @ وارد کنید.")
     resolved = {
         name: name[1:] if re.fullmatch(r"@[A-Za-z0-9._-]{1,128}", name) else directory.get(name)
         for name in names
@@ -294,20 +294,21 @@ def validate_delivery(form, directory):
             "report_recipients": list(recipients.values())}
 
 
-def validate_schedule(form, settings, now):
+def validate_schedule(form, settings, now, previous=None):
     send_from = form.get("send_from", "").strip()
     send_to = form.get("send_to", "").strip()
     schedule_times = form.get("times", "").strip()
     enabled = form.get("enabled") == "1"
     if not any((send_from, send_to, schedule_times, enabled)):
         return {"enabled": False}
-    if not all((send_from, send_to, schedule_times)):
+    if enabled and not all((send_from, send_to, schedule_times)):
         raise ValueError("برای زمان‌بندی، تاریخ شروع، تاریخ پایان و ساعت ارسال را کامل وارد کنید.")
     try:
-        first, last = date_value(send_from), date_value(send_to)
+        first = date_value(send_from) if send_from else None
+        last = date_value(send_to) if send_to else None
     except ValueError:
         raise ValueError("تاریخ ارسال را به شکل سال/ماه/روز شمسی وارد کنید.") from None
-    if not 0 <= (last.togregorian() - first.togregorian()).days <= 370:
+    if first and last and not 0 <= (last.togregorian() - first.togregorian()).days <= 370:
         raise ValueError("بازهٔ ارسال باید مرتب و حداکثر ۳۷۱ روز باشد.")
     slots = set()
     for token in re.split(r"[,،;؛|\n]+", schedule_times):
@@ -318,22 +319,25 @@ def validate_schedule(form, settings, now):
             except ValueError:
                 raise ValueError(f"ساعت ارسال «{token}» معتبر نیست. نمونه: 15:30.") from None
     slots = sorted(slots)
-    if not slots:
+    if schedule_times and not slots:
         raise ValueError("حداقل یک ساعت ارسال وارد کنید.")
     if len(slots) > 24:
         raise ValueError("حداکثر ۲۴ ساعت ارسال در روز قابل ثبت است.")
-    send_from, send_to = first.strftime("%Y/%m/%d"), last.strftime("%Y/%m/%d")
+    send_from = first.strftime("%Y/%m/%d") if first else ""
+    send_to = last.strftime("%Y/%m/%d") if last else ""
     scheduled_at = now.strftime("%Y/%m/%d %H:%M")
     if enabled:
         if settings["payout"] == "report" and settings.get("send_mode", "personal") != "report":
             raise ValueError("برای مدل «فقط رتبه‌بندی و گزارش»، نوع ارسال را «فقط فایل گزارش» انتخاب کنید.")
         final_slot = f"{send_to} {slots[-1]}"
         if final_slot <= scheduled_at:
-            raise ValueError(f"آخرین نوبت ارسال ({final_slot}) گذشته است. ساعت آینده انتخاب کنید یا تیک فعال‌سازی را بردارید و تنظیمات را ذخیره کنید.")
+            raise ValueError(f"آخرین نوبت ارسال ({final_slot}) گذشته است. ساعت آینده انتخاب کنید یا «ذخیره بدون ارسال» را بزنید.")
         if final_slot < period_bounds(settings)[0].strftime("%Y/%m/%d %H:%M"):
             raise ValueError("آخرین نوبت ارسال قبل از شروع بازهٔ محاسبه است. تاریخ و ساعت ارسال را اصلاح کنید.")
-    return {"send_from": send_from, "send_to": send_to, "times": slots,
-            "enabled": enabled, "scheduled_at": scheduled_at}
+    schedule = {"send_from": send_from, "send_to": send_to, "times": slots, "enabled": enabled}
+    if enabled and previous and all(previous.get(key) == value for key, value in schedule.items()):
+        scheduled_at = previous.get("scheduled_at", scheduled_at)
+    return {**schedule, "scheduled_at": scheduled_at}
 
 
 def validate_draft(form):
