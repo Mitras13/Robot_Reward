@@ -68,6 +68,7 @@ from playwright.async_api import async_playwright
 from dotenv import load_dotenv
 
 from core import runlog
+from Senders import contact_cache
 
 # Credentials come from Senders/.env (gitignored) - the same PEZHVA_USERNAME/
 # PEZHVA_PASSWORD that send_message_v2.py reads (same messenger account).
@@ -622,6 +623,9 @@ async def process_contact_group(page, contact_name: str, messages: list, clear_a
     results = []
     chat_open = False
     any_success = False
+    cache = contact_cache.load()
+    cached = cache.get(contact_name.strip(), {})
+    inactive_name = cached.get("is_deactive") or contact_cache.is_inactive_username(cached.get("username", ""), cache)
 
     for m in messages:
         image_path = m.get("image")
@@ -631,7 +635,10 @@ async def process_contact_group(page, contact_name: str, messages: list, clear_a
         send_status = "موفق"
         send_error = ""
 
-        if not chat_open:
+        if inactive_name or contact_cache.is_inactive_username(m.get("chat_user_id") or "", cache):
+            send_status = "ناموفق"
+            send_error = "حساب مخاطب غیرفعال است."
+        elif not chat_open:
             try:
                 await open_chat(page, contact_name)
                 chat_open = True
@@ -761,7 +768,8 @@ def _group_by_contact(recipients: list) -> list:
         if contact not in grouped:
             grouped[contact] = []
             order.append(contact)
-        grouped[contact].append({"image": r.get("image"), "caption": r.get("caption")})
+        grouped[contact].append({"image": r.get("image"), "caption": r.get("caption"),
+                                 "chat_user_id": r.get("chat_user_id")})
     return [{"contact": c, "messages": grouped[c]} for c in order]
 
 

@@ -148,6 +148,17 @@ class V3Tests(unittest.TestCase):
         request.assert_not_called()
         self.assertTrue(all(x['permanent_failure'] for x in result))
 
+    def test_inactive_search_result_is_not_saved_or_sent(self):
+        FakeSession.setup = lambda session: session.resolve_effects.append({
+            'Username': 'inactive.user', 'Alias': 'Inactive', 'IsDeactive': True,
+            'IsEntity': False,
+        })
+        with patch.object(v3, 'urlopen') as request:
+            result, = v3.send_message([{'contact': 'Inactive', 'caption': 'hello'}])
+        request.assert_not_called()
+        self.assertTrue(result['permanent_failure'])
+        self.assertNotIn(('Inactive', 'inactive.user'), self._directory_rows())
+
     def test_invalid_items_never_send(self):
         with patch.object(v3, 'urlopen') as request:
             result = v3.send_message([{'image': 'x.png'}, {'caption': 'hello'}, {'chat_user_id': 'a;b', 'caption': 'hello'},
@@ -245,6 +256,29 @@ class V3Tests(unittest.TestCase):
 
 
 class V2OutageTests(unittest.TestCase):
+    def test_explicit_inactive_id_is_blocked_before_v2_search(self):
+        with patch.dict(os.environ, {'PEZHVA_USERNAME': 'test', 'PEZHVA_PASSWORD': 'test'}):
+            from Senders import send_message_v2 as v2
+        cache = {'old alias': {'username': 'inactive.user', 'is_deactive': True}}
+        with patch.object(v2.contact_cache, 'load', return_value=cache):
+            with self.assertRaises(v2.DeactivatedContactError):
+                asyncio.run(v2._resolve_contact_for_rendered_item(None, {
+                    'chat_user_id': 'INACTIVE.USER', 'contact': 'new alias',
+                }))
+
+    def test_explicit_inactive_id_does_not_open_v1_chat(self):
+        from Senders import send_message as v1
+
+        cache = {'old alias': {'username': 'inactive.user', 'is_deactive': True}}
+        with patch.object(v1.contact_cache, 'load', return_value=cache), \
+                patch.object(v1, 'open_chat', new=AsyncMock()) as open_chat, \
+                patch.object(v1, 'INTERVAL_SECONDS', 0):
+            result, = asyncio.run(v1.process_contact_group(None, 'new alias', [
+                {'caption': 'hello', 'chat_user_id': 'INACTIVE.USER'},
+            ]))
+        open_chat.assert_not_called()
+        self.assertFalse(v1._normalize_result(result)['ok'])
+
     def test_failed_login_closes_context_and_waits(self):
         with patch.dict(os.environ, {'PEZHVA_USERNAME': 'test', 'PEZHVA_PASSWORD': 'test'}):
             from Senders import send_message_v2 as v2

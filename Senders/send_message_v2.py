@@ -695,9 +695,10 @@ async def _resolve_contact(page, name: str) -> dict:
     DeactivatedContactError پرتاب می‌شه تا هیچ تلاش ارسالی (نه الان نه بعداً)
     انجام نشه. این وضعیت هم تو کش ثبت می‌شه تا دفعه‌های بعد حتی نیاز به سرچ
     دوباره هم نباشه."""
-    cached = contact_cache.get(name)
+    cache = contact_cache.load()
+    cached = cache.get(name.strip())
     if cached:
-        if cached.get("is_deactive"):
+        if cached.get("is_deactive") or contact_cache.is_inactive_username(cached["username"], cache):
             raise DeactivatedContactError(f"«{name}» ({cached['username']}) غیرفعاله - از کش رد شد، تلاشی نشد")
         return {"Username": cached["username"], "Alias": cached["alias"], "IsEntity": cached["is_entity"],
                 "FromCache": True}
@@ -714,9 +715,10 @@ async def _resolve_contact(page, name: str) -> dict:
             matches = await _search_all(page, fallback_name)
             lookup_name = fallback_name
     contact = _resolve_single_match(matches, lookup_name, original_name=name)
-    contact_cache.put(name, contact["Username"], contact["Alias"], contact["IsEntity"], contact.get("IsDeactive", False))
+    inactive = contact.get("IsDeactive") or contact_cache.is_inactive_username(contact["Username"], cache)
+    contact_cache.put(name, contact["Username"], contact["Alias"], contact["IsEntity"], bool(inactive))
     contact["FromCache"] = False
-    if contact.get("IsDeactive"):
+    if inactive:
         raise DeactivatedContactError(f"«{name}» ({contact['Username']}) غیرفعاله - تلاشی برای ارسال نشد")
     return contact
 
@@ -1125,17 +1127,11 @@ def send_image_batch(targets: list, image_path: str, caption_fn, run_id: str = N
 
 # ─── امضای مشترک با v1 - نقطه‌ی اتصال واقعی به Senders/payamresan.py ────────────
 async def _resolve_contact_for_rendered_item(page, item: dict) -> dict:
-    """اگه آیتم `chat_user_id` داشته باشه (از یه دفترچه‌ی مخاطبین آینده -
-    ببین payamresan.py._resolve_chat_user_id، هنوز پیاده نشده)، مستقیم همون
-    رو به‌عنوان id مقصد قبول می‌کنیم - بدون سرچ، بدون _resolve_contact، بدون
-    لمس contact_cache (چون از قبل شناخته‌شده‌ست). فرض می‌کنیم شخصه نه
-    گروه/کانال - چون chat_user_id از یه دایرکتوری مبتنی بر panel_user_id
-    (هویت یک شخص) میاد، نه یه گروه/کانال.
-
-    وگرنه (رفتار فعلی/همیشگی) با `contact` (اسم) از مسیر سرچ+کش معمولی
-    (_resolve_contact) عبور می‌کنیم."""
+    """Resolve the recipient by directory ID or by name and check inactive accounts."""
     chat_user_id = item.get("chat_user_id")
     if chat_user_id:
+        if contact_cache.is_inactive_username(chat_user_id, contact_cache.load()):
+            raise DeactivatedContactError(f"حساب {chat_user_id} غیرفعال است.")
         return {"Username": chat_user_id, "Alias": item.get("contact", chat_user_id), "IsEntity": False,
                 "FromCache": True}
     return await _resolve_contact(page, item["contact"])

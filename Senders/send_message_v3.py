@@ -155,11 +155,6 @@ def _delivery(body):
     return status == 'sent', item.get('messageIds', []), status, ' | '.join(details)[:300] or None
 
 
-def _deactive_usernames(cache):
-    return {str(v.get('username', '')).lower() for k, v in cache.items()
-            if k != '__sessions__' and isinstance(v, dict) and v.get('is_deactive')}
-
-
 def _resolve_recipient(item, cache):
     """-> (recipient, is_entity, error). (None, False, None) = not known yet."""
     recipient = str(item.get('chat_user_id') or '').strip()
@@ -174,7 +169,7 @@ def _resolve_recipient(item, cache):
         recipient, is_entity = str(cached['username']).strip(), bool(cached.get('is_entity'))
     if any(c in recipient for c in ';\r\n'):
         return None, False, 'V3 requires one exact recipient; ";" lists are not allowed'
-    if recipient.lower() in _deactive_usernames(cache):
+    if contact_cache.is_inactive_username(recipient, cache):
         return None, False, f'Contact {recipient} is deactive in contacts_cache; not attempted'
     return recipient, is_entity, None
 
@@ -226,6 +221,10 @@ def _search_recipient(item, cache, session, result):
     cache.clear()
     cache.update(contact_cache.load())
     result['known_contact'] = contact.get('FromCache', False)
+    if contact.get('IsDeactive') or contact_cache.is_inactive_username(contact['Username'], cache):
+        result.update(error=f'Contact {contact["Username"]} is deactive; not attempted',
+                      permanent_failure=True)
+        return None
     if not contact.get('IsEntity'):
         _remember_in_directory(item.get('panel_user_id') or name, contact['Username'])
     return contact['Username'], bool(contact.get('IsEntity'))

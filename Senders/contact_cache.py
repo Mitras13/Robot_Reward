@@ -37,6 +37,14 @@ def get(name: str) -> dict | None:
     return cache.get(_normalize(name))
 
 
+def is_inactive_username(username: str, cache: dict) -> bool:
+    username = username.strip().casefold()
+    return bool(username) and any(
+        entry.get("is_deactive") and str(entry.get("username") or "").strip().casefold() == username
+        for key, entry in cache.items() if key != "__sessions__" and isinstance(entry, dict)
+    )
+
+
 def put(name: str, username: str, alias: str, is_entity: bool, is_deactive: bool = False):
     cache = load()
     cache[_normalize(name)] = {
@@ -49,10 +57,15 @@ def mark_deactive(username_or_key: str):
     """وقتی از پاسخ سرور (NOT_PERMITTED) می‌فهمیم یه مقصد دائماً غیرقابل‌ارسال
     شده، هرجای کش که این username رو داره (چه کلید چه مقدار) علامت می‌زنیم
     تا دیگه هیچ‌وقت دوباره تلاش نشه"""
+    if not username_or_key:
+        return
+    username = username_or_key.strip().casefold()
     cache = load()
     changed = False
     for key, entry in cache.items():
-        if key == username_or_key or entry.get("username") == username_or_key:
+        if key != "__sessions__" and isinstance(entry, dict) and (
+            key == username_or_key or str(entry.get("username") or "").strip().casefold() == username
+        ):
             if not entry.get("is_deactive"):
                 entry["is_deactive"] = True
                 changed = True
