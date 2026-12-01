@@ -189,7 +189,8 @@ def load_run_summary(run_id, component):
     at all. This is what lets the dashboard show a past slot's real
     ok/failed/duration even after a restart, when the in-memory "recent"
     ring (only populated for runs finished by *this* process) is empty but
-    the .jsonl file from before the restart is still on disk."""
+    the .jsonl file from before the restart is still on disk. Count the
+    latest actual result per message, excluding resume acknowledgements."""
     path = _run_path(component, run_id)
     if not os.path.isfile(path):
         return None
@@ -198,17 +199,27 @@ def load_run_summary(run_id, component):
         "ok": 0, "failed": 0, "started_at": None, "finished_at": None,
         "duration_sec": None, "summary": None,
     }
+    latest_results = {}
     for event in _read_events(path):
         kind = event.get("event")
         if kind == "run_start":
             result["meta"] = event.get("meta") or {}
             result["total"] = event.get("total")
             result["started_at"] = event.get("ts")
-        elif kind == "item":
-            result["ok" if event.get("ok") else "failed"] += 1
+            result["finished_at"] = None
+            result["summary"] = None
+        elif kind == "item" and not event.get("skipped"):
+            key = event.get("resume_key")
+            if key is None:
+                result["ok" if event.get("ok") else "failed"] += 1
+            else:
+                latest_results[key] = bool(event.get("ok"))
         elif kind == "run_end":
             result["finished_at"] = event.get("ts")
             result["summary"] = event.get("summary") or {}
+    keyed_ok = sum(latest_results.values())
+    result["ok"] += keyed_ok
+    result["failed"] += len(latest_results) - keyed_ok
     if result["started_at"] is not None and result["finished_at"] is not None:
         result["duration_sec"] = round(result["finished_at"] - result["started_at"], 3)
     return result

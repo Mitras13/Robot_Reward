@@ -114,7 +114,8 @@ def _recent_activity(reward_names, limit=1000, max_runs=6):
             summary = runlog.load_run_summary(run_id, component)
             reward_id = (summary or {}).get("meta", {}).get("reward_id")
             slot = (summary or {}).get("meta", {}).get("slot")
-            items = runlog.load_items(run_id, component)[-(limit - collected):]
+            items = [item for item in runlog.load_items(run_id, component) if not item.get("skipped")]
+            items = items[-(limit - collected):]
             collected += len(items)
             for item in items:
                 entries.append({
@@ -182,13 +183,14 @@ def _reward_status(reward_row, now_j, upcoming_by_reward, run_summaries, next_sl
     sent_slots = [e for e in past_slots if "total" in e]
     today_summary = None
     if sent_slots:
-        total = sum(e["total"] for e in sent_slots)
         ok = sum(e["ok"] for e in sent_slots)
+        failed = sum(e["failed"] for e in sent_slots)
+        total = ok + failed
         today_summary = {
             "slots_sent": len(sent_slots),
             "total": total,
             "ok": ok,
-            "failed": total - ok,
+            "failed": failed,
             "success_pct": round((ok / total) * 100, 1) if total else None,
         }
 
