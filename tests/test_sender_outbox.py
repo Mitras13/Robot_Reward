@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from Senders import payamresan, sender_thread  # noqa: E402
 from Senders.message import OutboundMessage  # noqa: E402
+from core import runlog  # noqa: E402
 
 
 def msg(contact="علی", text="سلام", panel_user_id="p1"):
@@ -31,10 +32,13 @@ class OutboxTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.pending = os.path.join(self.tmp.name, "pending")
         self.expired = os.path.join(self.tmp.name, "expired")
+        self.completed = os.path.join(self.tmp.name, "completed")
         self.patches = [
             mock.patch.object(sender_thread, "OUTBOX_PENDING_DIR", self.pending),
             mock.patch.object(sender_thread, "OUTBOX_EXPIRED_DIR", self.expired),
+            mock.patch.object(sender_thread, "OUTBOX_COMPLETED_DIR", self.completed),
             mock.patch.object(sender_thread, "_queue", queue.Queue()),
+            mock.patch.object(runlog, "RUNS_DIR", os.path.join(self.tmp.name, "runs")),
         ]
         for p in self.patches:
             p.start()
@@ -79,6 +83,51 @@ class OutboxTest(unittest.TestCase):
         recovered, _ = sender_thread._queue.get_nowait()
         self.assertEqual(payamresan.compute_run_id(sender_thread._to_rendered(original)),
                          payamresan.compute_run_id(sender_thread._to_rendered(recovered)))
+
+    def test_completed_batch_with_a_failure_is_archived_on_startup(self):
+        messages = [msg(), msg(contact="رضا")]
+        sender_thread.submit(messages)
+        _, path = sender_thread._queue.get_nowait()
+        run_id = sender_thread._batch_run_id(messages)
+        runlog.start_run(run_id, "sender.v3", meta={"reward_id": "r1", "slot": "09:00"}, total=2)
+        runlog.log_item(run_id, "sender.v3", {"resume_key": "0", "ok": True})
+        runlog.log_item(run_id, "sender.v3", {"resume_key": "1", "ok": False, "permanent_failure": True})
+        runlog.finish_run(run_id, "sender.v3")
+        sender_thread._recover_pending()
+        self.assertTrue(sender_thread._queue.empty())
+        self.assertFalse(os.path.exists(path))
+        self.assertTrue(os.path.isfile(os.path.join(self.completed, os.path.basename(path))))
+
+    def test_partial_run_keeps_its_sender_version_on_restart(self):
+        messages = [msg(), msg(contact="رضا")]
+        sender_thread.submit(messages)
+        sender_thread._queue.get_nowait()
+        run_id = sender_thread._batch_run_id(messages)
+        runlog.start_run(run_id, "sender.v2", meta={"reward_id": "r1", "slot": "09:00"}, total=2)
+        runlog.log_item(run_id, "sender.v2", {"resume_key": "0", "ok": True})
+        runlog.finish_run(run_id, "sender.v2", {"dispatch_completed": False})
+        sender_thread._recover_pending()
+        recovered, _ = sender_thread._queue.get_nowait()
+        self.assertEqual([message.sender_version for message in recovered], ["2", "2"])
+
+    def test_batch_is_closed_even_when_sender_returns_a_failure(self):
+        messages = [msg()]
+        sender_thread.submit(messages)
+        batch, path = sender_thread._queue.get_nowait()
+
+        def send(rendered, *, on_result, **kwargs):
+            on_result({"resume_key": "0", "ok": False, "permanent_failure": True})
+
+        sender_thread._queue.put((batch, path))
+        original_get = sender_thread._queue.get
+        with mock.patch.object(sender_thread._queue, "get", side_effect=[original_get(), StopIteration]), \
+                mock.patch.object(payamresan, "send", side_effect=send), \
+                mock.patch.object(payamresan, "current_sender_version", return_value="3"):
+            with self.assertRaises(StopIteration):
+                sender_thread._drain_loop()
+        self.assertFalse(os.path.exists(path))
+        summary = runlog.load_run_summary(sender_thread._batch_run_id(messages), "sender.v3")
+        self.assertTrue(summary["summary"]["dispatch_completed"])
 
 
 class ChatDirectoryTest(unittest.TestCase):

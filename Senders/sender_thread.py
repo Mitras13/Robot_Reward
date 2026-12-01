@@ -17,9 +17,9 @@ Durable outbox (added 1405/07/19, user decision - replaces the earlier
 restart between a reward's render and the end of its send used to lose
 that batch for good (the slot was already "done" in slot_runs.csv, so
 nothing re-ran it). Now submit() first writes the batch to
-logs/outbox/pending/*.json (atomic), and the file is deleted only after
-send() returns without raising. start() re-enqueues every pending file
-from TODAY before the thread starts; older ones are moved to
+logs/outbox/pending/*.json (atomic), and the file is removed after
+send() finishes processing the batch. start() resumes interrupted batches
+from TODAY and archives completed batches before the thread starts; older ones are moved to
 logs/outbox/expired/ and never sent (a day-old report is wrong, not late).
 Re-sending a recovered batch cannot duplicate already-delivered messages:
 the run_id is the same content fingerprint, and both v1 and v2 skip every
@@ -59,6 +59,7 @@ _lock = threading.Lock()
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUTBOX_PENDING_DIR = os.path.join(_PROJECT_ROOT, "logs", "outbox", "pending")
 OUTBOX_EXPIRED_DIR = os.path.join(_PROJECT_ROOT, "logs", "outbox", "expired")
+OUTBOX_COMPLETED_DIR = os.path.join(_PROJECT_ROOT, "logs", "outbox", "completed")
 
 
 def _persist_pending(messages):
@@ -99,6 +100,36 @@ def submit(messages, require_persistence=False, before_enqueue=None):
         _queue.put((messages, path))
 
 
+def _previous_dispatch(messages, date):
+    """Find this batch's same-day run even if the configured sender changed."""
+    first = messages[0]
+    run_id = _batch_run_id(messages)
+    versions = (first.sender_version,) if first.sender_version else ("1", "2", "3")
+    runs = []
+    for version in versions:
+        summary = runlog.load_run_summary(run_id, f"sender.v{version}")
+        if not summary or summary["started_at"] is None:
+            continue
+        meta = summary["meta"]
+        if (meta.get("reward_id"), meta.get("slot")) != (first.reward_id, first.slot):
+            continue
+        if jdatetime.datetime.fromtimestamp(summary["started_at"]).strftime("%Y%m%d") == date:
+            runs.append((version, summary))
+    return max(runs, key=lambda entry: entry[1]["started_at"], default=(None, None))
+
+
+def _dispatch_completed(summary, size):
+    if not summary or summary["total"] != size:
+        return False
+    result = summary["summary"] or {}
+    return result.get("dispatch_completed", False) or summary["ok"] + summary["failed"] == size
+
+
+def _archive_completed(path):
+    os.makedirs(OUTBOX_COMPLETED_DIR, exist_ok=True)
+    os.replace(path, os.path.join(OUTBOX_COMPLETED_DIR, os.path.basename(path)))
+
+
 def _recover_pending():
     """Re-enqueues today's unfinished batches from a previous process (see
     module docstring); moves older ones to logs/outbox/expired/. Called once
@@ -128,6 +159,21 @@ def _recover_pending():
             logger.exception("outbox: unreadable pending batch left in place: %s", name)
             continue
         if messages:
+            version, summary = _previous_dispatch(messages, today)
+            if _dispatch_completed(summary, len(messages)):
+                if messages[0].broadcast_id:
+                    from core import broadcast_jobs
+                    failures = max(0, len(messages) - summary["ok"])
+                    broadcast_jobs.update(messages[0].broadcast_id, 'partial' if failures else 'completed',
+                                          ok=summary["ok"], failed=failures)
+                try:
+                    _archive_completed(path)
+                    logger.info("outbox: archived completed batch without replay: %s", name)
+                except OSError:
+                    logger.exception("outbox: could not archive completed batch: %s", name)
+                continue
+            if version and not messages[0].sender_version:
+                messages = [dataclasses.replace(message, sender_version=version) for message in messages]
             logger.warning("outbox: recovering unfinished batch from a previous run: %s (%d message(s))",
                            name, len(messages))
             _queue.put((messages, path))
@@ -187,36 +233,30 @@ def _drain_loop():
                     ok=sum(bool(value.get('ok')) for value in results.values()),
                     failed=sum(not bool(value.get('ok')) for value in results.values()))
 
+        completed = False
         try:
             payamresan.send(rendered, run_id=run_id,
                              on_result=record_result,
                              sender_version=sender_version)
+            completed = True
             if broadcast_id:
                 items = runlog.load_items(run_id, component)
                 latest = {item.get('resume_key') or item.get('contact'): item for item in items}
                 ok = sum(bool(item.get('ok')) for item in latest.values())
                 failed = max(0, len(messages)-ok)
                 broadcast_jobs.update(broadcast_id, 'completed' if failed == 0 else 'partial', ok=ok, failed=failed)
-            # Keep a batch in the outbox until every item is ok. Failed items
-            # are retried through the existing per-item resume mechanism after
-            # the next restart; never silently drop or cancel a reward batch.
-            if broadcast_id:
-                items = runlog.load_items(run_id, component)
-                failed = sum(not bool(item.get("ok")) for item in items)
-            elif pending_path:
-                items = runlog.load_items(run_id, component)
-                failed = sum(not bool(item.get("ok")) for item in items)
-            else:
-                failed = 0
-            if failed == 0 and pending_path and os.path.exists(pending_path):
-                os.remove(pending_path)
         except Exception:
             if broadcast_id:
                 broadcast_jobs.update(broadcast_id, 'failed', error='ارسال متوقف شد؛ جزئیات در گزارش ارسال ثبت شده است.')
             logger.exception("send() failed for a batch of %d message(s) (reward_id=%s, slot=%s, run_id=%s)",
                               len(messages), reward_id, slot, run_id)
         finally:
-            runlog.finish_run(run_id, component)
+            runlog.finish_run(run_id, component, {"dispatch_completed": completed})
+            if completed and pending_path and os.path.exists(pending_path):
+                try:
+                    os.remove(pending_path)
+                except OSError:
+                    logger.exception("outbox: could not remove completed batch: %s", pending_path)
             _queue.task_done()
 
 
