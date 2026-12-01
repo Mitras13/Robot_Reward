@@ -4,6 +4,8 @@
 API_Downloader/**/token*.txt
 API_Downloader/**/credentials*.txt
 Senders/*token*.txt
+# Local messenger test page can contain a live token.
+/Senders/index.html
 # PEZHVA_USERNAME/PEZHVA_PASSWORD for Senders/send_message_v2.py - see
 # Senders/.env.example. load_dotenv() with no path searches cwd upward, so
 # this lives at the project root (main.py's cwd), not inside Senders/.
