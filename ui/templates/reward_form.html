@@ -25,7 +25,30 @@
 <label class="full">نحوهٔ پرداخت<select name="payout"><option value="fixed" {{'selected' if settings.payout=='fixed'}}>مبلغ ثابت پاداش</option><option value="commission" {{'selected' if settings.payout|default('fixed' if editing else 'commission')=='commission'}}>افزایش پلکانی پورسانت بر اساس رتبه</option>{% for id, label in [('cash_rank','جایزهٔ نقدی بر اساس رتبه'),('per_unit','مبلغ ثابت برای هر فاکتور مشمول'),('item_rates','مبلغ جداگانه برای هر محصول یا بسته'),('report','فقط رتبه‌بندی و گزارش')] %}<option value="{{id}}" {{'selected' if settings.payout==id}}>{{label}}</option>{% endfor %}</select></label>
 <label class="full" id="fixed-reward"><span id="rate-label">مبلغ پاداش هر مشمول (تومان)</span><input type="number" min="1" name="rate" value="{{settings.rate|default('')}}"><small>مبلغی که بعد از احراز شرایط به هر کارشناس پرداخت می‌شود.</small></label>
 <div class="full" id="commission"><p id="commission-help" class="hint"></p><div id="tier-rows" class="stack">{% for rank,increase in settings.tiers|default([]) or [('', '')] %}<div class="grid"><label>تا رتبهٔ<input type="number" min="1" name="tier_rank" value="{{rank}}"></label><label><span data-tier-label>درصد افزایش نسبت به پایه</span><input type="number" min="0.01" step="any" name="tier_increase" value="{{increase}}"></label></div>{% endfor %}</div><button type="button" id="add-tier">＋ افزودن پلکان</button></div>
-<label class="full" id="item-rates">نرخ‌های محصول یا بسته<textarea name="item_rules" placeholder="9370998 | 2 | 150000">{{settings.item_rules if settings.item_rules is defined else settings.item_rates|default([])|map('join',' | ')|join('\n')}}</textarea><small>در هر خط «کد یا موضوع | تعداد واحد در هر بسته | پاداش هر بسته به تومان». برای بسته‌های همکده معمولاً ضریب ۱ است.</small></label>
+<div class="full" id="item-rates">
+  <div id="rate-entry">
+    <label>روش وارد کردن نرخ محصولات<select name="rates_entry">
+      <option value="rows" {{'selected' if settings.rates_entry|default('rows')=='rows'}}>پر کردن جدول</option>
+      <option value="paste" {{'selected' if settings.rates_entry=='paste'}}>چسباندن فهرست نرخ‌ها</option>
+    </select></label>
+    <small>کد را می‌توان از فاکتور کپی کرد، مثل <bdi>9370998(2)</bdi>. عدد داخل پرانتز تعداد فاکتور است. اندازهٔ بسته را در ستون «واحد در هر بسته» وارد کنید.</small>
+  </div>
+  <div id="rate-grid">
+    <div id="rate-rows">
+      {% for code,size,amount in settings.rate_rows|default(settings.item_rates|default([])) or [('', '', '')] %}
+      <div class="rate-row">
+        <label>کد محصول<input name="product_code" dir="ltr" placeholder="9370998" value="{{code}}"></label>
+        <label>واحد در هر بسته<input name="pack_size" dir="ltr" inputmode="numeric" placeholder="۲" value="{{size}}"></label>
+        <label>پاداش هر بسته (تومان)<input name="pack_amount" dir="ltr" inputmode="numeric" placeholder="۱۵۰٬۰۰۰" value="{{amount}}"></label>
+        <button type="button" class="btn" data-remove-rate>حذف ردیف</button>
+      </div>
+      {% endfor %}
+    </div>
+    <button type="button" class="btn" id="add-rate">＋ افزودن محصول</button>
+  </div>
+  <label id="rate-paste">فهرست نرخ‌ها<textarea name="item_rules" placeholder="9370998(2) | 2 | 150000">{{settings.item_rules if settings.item_rules is defined else settings.item_rates|default([])|map('join',' | ')|join('\n')}}</textarea><small>در هر خط «کد یا موضوع | واحد در هر بسته | پاداش هر بسته به تومان».</small></label>
+  <small id="pack-example">مثال: برای بستهٔ ۲ واحدی با پاداش ۱۵۰٬۰۰۰ تومان، ۴ واحد در یک فاکتور یعنی ۲ بسته و ۳۰۰٬۰۰۰ تومان پاداش. واحد باقی‌مانده در همان فاکتور پاداش ندارد.</small>
+</div>
 </div></section>
 <section><h2>پیام شخصی</h2><fieldset><legend>پیام برای چه کسانی آماده شود؟</legend><div class="inline">
 {% for id,label in [('eligible','فقط مشمولان'),('all','همهٔ کارشناسان گزارش'),('custom','دلخواه')] %}<label class="choice"><input type="radio" name="audience" value="{{id}}" {{'checked' if settings.audience|default('eligible')==id}}> {{label}}</label>{% endfor %}

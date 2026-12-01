@@ -162,6 +162,61 @@ def test_manual_reward_schedule_appears_and_uses_existing_runner(app, monkeypatc
     assert tick.tick() == []
 
 
+def test_5040_product_rates_accept_invoice_codes_and_use_complete_packs(app):
+    from Rewards import _invoices
+
+    client = app.test_client()
+    register(client)
+    draft = {
+        'csrf': csrf(client), 'name': 'پاداش محصولات', 'company': '54',
+        'kind': 'cartable', 'basis': 'collection', 'audience': 'eligible',
+        'from': '1405/09/09', 'to': '1405/09/09', 'metric': 'product',
+        'product_count': 'quantity', 'payout': 'item_rates',
+    }
+    rates = '\t\\\n'.join((
+        '9370001(1) | 1 | 100000', '9370995(1) | 1 | 100000',
+        '9370994(2) | 2 | 150000', '۹۳۷۰۹۹۸(۲) | ۲ | ۱۵۰٬۰۰۰',
+    ))
+    index = '/settings/reward-drafts'
+    assert client.post(index, data={**draft, 'item_rules': rates, 'rates_entry': 'paste'}).status_code == 303
+    edit_page = client.get('/settings?draft=1')
+    assert 'name="product_code" dir="ltr" placeholder="9370998" value="9370998"' in edit_page.text
+
+    table = {
+        'rates_entry': 'rows',
+        'product_code': ['9370001(1)', '9370995(1)', '9370994(2)', '9370998(2)'],
+        'pack_size': ['1', '1', '2', '2'],
+        'pack_amount': ['100000', '100000', '150000', '150000'],
+    }
+    duplicate = {**table, 'product_code': ['9370001', '9370001(2)', '9370994', '9370998']}
+    error = client.post(index + '/1', data={**draft, **duplicate})
+    assert error.status_code == 400
+    assert 'ردیف 2' in error.text and 'تکراری' in error.text
+    assert client.post(index + '/1', data={**draft, **table}).status_code == 303
+    assert client.post(index, data={
+        **draft, 'payout': 'fixed', 'rate': '1',
+        'codes': '\t\\\n'.join(table['product_code']),
+    }).status_code == 303
+
+    invoice = {
+        'سریال فاکتور': '1', 'نوع پرداخت': 'آنلاین', 'وضعیت مالی': 'تایید مالی',
+        'وضعیت فاکتور': '', 'نوع ثبت فاکتور': 'کارتابلی', 'ثبت کننده': 'کارشناس الف',
+        'تاریخ پرداخت': '1405/09/09 12:00', 'تاریخ ثبت اطلاعات پرداختی': '',
+        'سوپروایزران سازنده فاکتور': '', 'سرپرست سازنده فاکتور': '',
+        'تاریخ وضعیت مالی': '', 'مبلغ فاکتور': '100000',
+        'کد محصولات': '9370001(1),9370995(1),9370994(2),9370998(2)',
+    }
+    seller = {column: '' for column in _invoices._SELLER_COLS['54'].values() if column}
+    seller['نام فروشنده'] = 'کارشناس الف'
+    response = client.post(index + '/1/preview', data={
+        'csrf': draft['csrf'], 'invoices': csv_upload([invoice], 'invoices.csv'),
+        'roster': csv_upload([seller], 'roster.csv'),
+    })
+    assert response.status_code == 200
+    assert 'مبلغ پاداش شما 500,000 تومان است.' in response.text
+    assert 'بستهٔ کامل' in response.text
+
+
 def test_every_panel_requires_login(app):
     client = app.test_client()
     for path in ('/', '/rewards', '/hub', '/settings', '/broadcasts', '/database', '/adcost', '/database/panel/', '/account'):

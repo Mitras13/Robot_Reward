@@ -2,3 +2,20 @@
 .reward-drafts [hidden] {
   display: none;
 }
+
+.reward-drafts .rate-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.reward-drafts .rate-row button {
+  margin-bottom: 6px;
+}
+
+@media (max-width: 750px) {
+  .reward-drafts .rate-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

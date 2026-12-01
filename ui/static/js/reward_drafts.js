@@ -15,14 +15,13 @@ function refresh() {
   const metric = fields.metric.value;
   const [threshold, hint] = config[metric];
   const hamkadeh = fields.company.value === 'HK';
+  const product = metric === 'product';
   document.getElementById('threshold').hidden = metric === 'coefficient';
   fields.minimum.disabled = metric === 'coefficient';
-  document.getElementById('threshold-label').textContent =
-    metric === 'product' && hamkadeh ? 'حداقل تعداد بسته با موضوع منتخب' : threshold;
   document.getElementById('product-label').textContent = hamkadeh ? 'موضوع بسته (بخشی از نام)' : 'کد محصولات مشمول';
   document.getElementById('product-help').textContent = hamkadeh
     ? 'مثلاً «طرحواره». هر موضوع را در یک خط وارد کن. اگر یک بسته با دو موضوع منطبق باشد، تعداد آن یک‌بار حساب می‌شود.'
-    : 'هر کد را در یک خط بنویس. تعداد واحد همهٔ محصولات منتخب جمع می‌شود.';
+    : 'هر کد در یک خط. می‌توانی کد را همراه با تعداد از فاکتور کپی کنی، مثل 9370998(2).';
   fields.codes.dir = hamkadeh ? 'rtl' : 'ltr';
   fields.codes.placeholder = hamkadeh ? 'طرحواره' : '9370001';
   const itemRatesAvailable = metric === 'product' && fields.product_count.value === 'quantity';
@@ -30,6 +29,13 @@ function refresh() {
   if (!itemRatesAvailable && itemRates.selected) fields.payout.value = 'fixed';
   itemRates.disabled = !itemRatesAvailable;
   const payout = fields.payout.value;
+  const hasRates = payout === 'item_rates';
+  const useRows = hasRates && !hamkadeh && fields.rates_entry.value === 'rows';
+  const usePaste = hasRates && !useRows;
+  document.getElementById('threshold-label').textContent = hasRates
+    ? 'حداقل تعداد بستهٔ کامل'
+    : product && fields.product_count.value === 'invoices' ? 'حداقل تعداد فاکتور مشمول'
+    : product && hamkadeh ? 'حداقل تعداد بسته با موضوع منتخب' : threshold;
   const ranked = payout === 'commission' || payout === 'cash_rank';
   const fixed = payout === 'fixed' || payout === 'per_unit';
   document.getElementById('fixed-reward').hidden = !fixed;
@@ -51,18 +57,26 @@ function refresh() {
     : hamkadeh ? 'پایهٔ همکده ۲۰٪ است. افزایش ۱۰٪، پورسانت را به ۲۲٪ می‌رساند.'
     : 'پایهٔ ۵۰۴۰ ۱۵٪ است. افزایش ۱۰٪، پورسانت را به ۱۶٫۵٪ می‌رساند.';
   document.getElementById('product-count').hidden = metric !== 'product';
-  document.getElementById('item-rates').hidden = payout !== 'item_rates';
-  fields.item_rules.required = payout === 'item_rates';
+  document.getElementById('item-rates').hidden = !hasRates;
+  document.getElementById('rate-entry').hidden = hamkadeh;
+  document.getElementById('pack-example').hidden = hamkadeh;
+  document.getElementById('rate-grid').hidden = !useRows;
+  for (const input of document.querySelectorAll('#rate-rows input')) input.disabled = !useRows;
+  fields.rates_entry.disabled = !hasRates || hamkadeh;
+  document.getElementById('rate-paste').hidden = !usePaste;
+  fields.item_rules.required = usePaste;
   document.getElementById('metric-help').textContent =
-    metric === 'product' && hamkadeh ? 'جمع تعداد بسته‌هایی که نامشان شامل موضوع انتخابی است' : hint;
+    hasRates ? 'محاسبه براساس بسته‌های کامل هر محصول در هر فاکتور'
+    : product && hamkadeh ? 'جمع تعداد بسته‌هایی که نامشان شامل موضوع انتخابی است' : hint;
   const cartableOnly = metric === 'cartable' || metric === 'coefficient';
   fields.kind.disabled = cartableOnly;
   if (cartableOnly) fields.kind.value = 'cartable';
   fields.product_count.disabled = metric !== 'product';
-  fields.item_rules.disabled = payout !== 'item_rates';
-  document.getElementById('products').hidden = metric !== 'product';
-  fields.codes.required = metric === 'product';
-  fields.codes.disabled = metric !== 'product';
+  fields.item_rules.disabled = !usePaste;
+  const showCodes = product && (hamkadeh || !hasRates);
+  document.getElementById('products').hidden = !showCodes;
+  fields.codes.required = showCodes;
+  fields.codes.disabled = !showCodes;
   const example = {name:'کارشناس نمونه', count:'۳', amount:'۲۵۰٬۰۰۰'};
   document.getElementById('message-preview').textContent =
     fields.message.value.replace(/\{(name|count|amount)\}/g, (_, key) => example[key]);
@@ -78,6 +92,18 @@ form.addEventListener('click', event => {
     for (const input of row.querySelectorAll('input')) input.value = '';
     tiers.append(row);
     row.querySelector('input').focus();
+  }
+  if (button.id === 'add-rate') {
+    const rates = document.getElementById('rate-rows');
+    const row = rates.firstElementChild.cloneNode(true);
+    for (const input of row.querySelectorAll('input')) input.value = '';
+    rates.append(row);
+    row.querySelector('input').focus();
+  }
+  if (button.hasAttribute('data-remove-rate')) {
+    const row = button.closest('.rate-row');
+    if (row.parentElement.children.length > 1) row.remove();
+    else for (const input of row.querySelectorAll('input')) input.value = '';
   }
   if (button.dataset.token) {
     const message = form.elements.message;

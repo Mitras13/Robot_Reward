@@ -26,6 +26,7 @@ KINDS = {"both": "هر دو", "cartable": "کارتابلی", "manual": "دست�
 BASIS = {"collection": "فقط تاریخ وصول", "registered_collection": "ثبت و وصول در بازه"}
 
 DIGITS = str.maketrans("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩", "01234567890123456789")
+PRODUCT_CODE = re.compile(r"([0-9]+)(?:\s*\(\s*[0-9]+\s*\))?")
 
 def date_value(value):
     return jdatetime.datetime.strptime(value.translate(DIGITS), "%Y/%m/%d")
@@ -37,6 +38,65 @@ def clock(value):
 
 def normalize_topic(text):
     return " ".join(str(text).translate(str.maketrans({"ي": "ی", "ك": "ک", "\u200c": " "})).casefold().split())
+
+
+def product_code(value):
+    match = PRODUCT_CODE.fullmatch(value.strip().translate(DIGITS))
+    if not match:
+        raise ValueError(f"کد «{value}» معتبر نیست. نمونهٔ کد 9370998 یا 9370998(2) است.")
+    return match[1]
+
+
+def pasted_rows(value, company):
+    if company == "54":
+        value = value.replace("\\", "\n")
+    return [line.strip() for line in value.splitlines() if line.strip()]
+
+
+def entered_rate_rows(form):
+    return list(zip_longest(form.getlist("product_code"), form.getlist("pack_size"),
+                            form.getlist("pack_amount"), fillvalue=""))
+
+
+def product_rates(form, company, codes):
+    if company == "54" and form.get("rates_entry") == "rows":
+        rows = entered_rate_rows(form)
+    else:
+        rows = [line.split("|") for line in pasted_rows(form.get("item_rules", ""), company)]
+    rates = []
+    seen = set()
+    for index, row in enumerate(rows, 1):
+        if not any(part.strip() for part in row):
+            continue
+        if len(row) != 3:
+            raise ValueError(f"ردیف {index}: کد یا موضوع، تعداد واحد در بسته و مبلغ را کامل وارد کنید.")
+        key, size, amount = (part.strip() for part in row)
+        if company == "54":
+            try:
+                key = product_code(key)
+            except ValueError as error:
+                raise ValueError(f"ردیف {index}: {error}") from None
+        size = size.translate(DIGITS)
+        amount = amount.translate(DIGITS).replace("٬", ",")
+        if not re.fullmatch(r"[0-9]+", size) or not re.fullmatch(r"[0-9]+|[0-9]{1,3}(?:,[0-9]{3})+", amount):
+            raise ValueError(f"ردیف {index}: تعداد واحد و مبلغ هر بسته را به‌صورت عدد صحیح وارد کنید.")
+        if len(size) > 4 or len(amount.replace(",", "")) > 13:
+            raise ValueError(f"ردیف {index}: تعداد واحد یا مبلغ هر بسته خارج از محدوده است.")
+        divisor, award = int(size), int(amount.replace(",", ""))
+        if not 1 <= divisor <= 1000 or not 1 <= award <= 10**12:
+            raise ValueError(f"ردیف {index}: تعداد واحد و مبلغ هر بسته باید مثبت و در محدوده باشند.")
+        normalized = normalize_topic(key)
+        if normalized in seen:
+            raise ValueError(f"ردیف {index}: «{key}» تکراری است. برای هر محصول فقط یک نرخ ثبت کنید.")
+        if company != "54" and key not in codes:
+            raise ValueError(f"ردیف {index}: «{key}» را به فهرست موضوع‌های منتخب اضافه کنید.")
+        seen.add(normalized)
+        rates.append([key, divisor, award])
+    if not rates:
+        raise ValueError("حداقل یک محصول با تعداد واحد در بسته و مبلغ پاداش وارد کنید.")
+    if company != "54" and seen != {normalize_topic(key) for key in codes}:
+        raise ValueError("برای هر موضوع منتخب یک نرخ وارد کنید.")
+    return rates
 
 def period_bounds(settings):
     first = date_value(settings["from"])
@@ -199,6 +259,7 @@ def form_values(form):
     values["codes"] = form.get("codes", "").splitlines()
     values["message_people"] = form.get("message_people", "").splitlines()
     values["tiers"] = list(zip_longest(form.getlist("tier_rank"), form.getlist("tier_increase"), fillvalue=""))
+    values["rate_rows"] = entered_rate_rows(form)
     return values
 
 
@@ -276,13 +337,7 @@ def validate_draft(form):
     if settings["audience"] == "custom" and not settings["message_people"]:
         raise ValueError("برای مخاطبان دلخواه، حداقل یک نام وارد کنید.")
     settings["message"] = settings["message"] or DEFAULT_MESSAGE
-    settings["codes"] = list(dict.fromkeys(fields("codes"))) if settings["metric"] == "product" else []
-    if settings["metric"] == "product" and not settings["codes"]:
-        raise ValueError("حداقل یک کد محصول وارد کنید.")
     company = settings["company"]
-    if settings["metric"] == "product" and company == "54" and any(
-            not re.fullmatch(r"[0-9]+", code) for code in settings["codes"]):
-        raise ValueError("کدهای محصول ۵۰۴۰ باید عددی باشند.")
     settings["work_mode"] = form.get("work_mode", "both")
     settings["payout"] = form.get("payout", "fixed")
     if settings["work_mode"] not in WORK_MODES or settings["payout"] not in ("fixed", "commission", "cash_rank", "per_unit", "item_rates", "report"):
@@ -290,6 +345,14 @@ def validate_draft(form):
     settings["product_count"] = form.get("product_count", "quantity")
     if settings["product_count"] not in ("quantity", "invoices"):
         raise ValueError("واحد شمارش محصول معتبر نیست.")
+    settings["codes"] = []
+    if metric == "product" and (company != "54" or settings["payout"] != "item_rates"):
+        codes = pasted_rows(form.get("codes", ""), company)
+        if company == "54":
+            codes = [product_code(code) for code in codes]
+        settings["codes"] = list(dict.fromkeys(codes))
+        if not settings["codes"]:
+            raise ValueError("حداقل یک کد محصول یا موضوع بسته وارد کنید.")
     settings["minimum_cartable"] = int(form.get("minimum_cartable") or 0)
     if not 0 <= settings["minimum_cartable"] <= 10**12:
         raise ValueError("حداقل وصول کارتابلی خارج از محدوده است.")
@@ -297,20 +360,9 @@ def validate_draft(form):
     if settings["payout"] == "item_rates":
         if settings["metric"] != "product" or settings["product_count"] != "quantity":
             raise ValueError("نرخ جداگانه فقط با شمارش تعداد بسته یا واحد محصول قابل استفاده است.")
-        seen = set()
-        for index, line in enumerate(fields("item_rules"), 1):
-            try:
-                key, divisor, amount = (part.strip() for part in line.split("|"))
-                divisor, amount = int(divisor), int(amount)
-            except ValueError:
-                raise ValueError(f"ردیف نرخ محصول {index}: موضوع یا کد | ضریب بسته | مبلغ تومان") from None
-            normalized = normalize_topic(key)
-            if key not in settings["codes"] or normalized in seen or not 1 <= divisor <= 1000 or not 1 <= amount <= 10**12:
-                raise ValueError(f"ردیف نرخ محصول {index}: کد یا موضوع باید منتخب و یکتا باشد و ضریب و مبلغ مثبت باشند.")
-            seen.add(normalized)
-            settings["item_rates"].append([key, divisor, amount])
-        if seen != {normalize_topic(key) for key in settings["codes"]}:
-            raise ValueError("برای هر کد یا موضوع منتخب یک نرخ وارد کنید.")
+        settings["item_rates"] = product_rates(form, company, settings["codes"])
+        if company == "54":
+            settings["codes"] = [key for key, _, _ in settings["item_rates"]]
     settings["minimum_total"] = int(form.get("minimum_total") or 0)
     settings["minimum"] = 1 if settings["metric"] == "coefficient" else int(form.get("minimum") or 1)
     settings["rate"] = int(form.get("rate") or 0) if settings["payout"] in ("fixed", "per_unit") else 0
