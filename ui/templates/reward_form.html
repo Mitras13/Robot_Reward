@@ -52,6 +52,7 @@
 </div></section>
 <section id="reward-delivery">
   <h2>ارسال گزارش</h2>
+  <small>ربات در زمان اجرا داده‌های پاداش را دریافت می‌کند و فایل‌های انتخابی را برای گیرندگان می‌فرستد.</small>
   <label>چه چیزی ارسال شود؟<select name="send_mode">
     {% for value,label in [('personal','فقط پیام شخصی کارشناسان'),('report','فقط فایل گزارش'),('both','فایل گزارش و پیام شخصی کارشناسان')] %}
     <option value="{{value}}" {{'selected' if settings.send_mode|default('personal')==value}}>{{label}}</option>
@@ -63,9 +64,22 @@
       <label><input type="checkbox" name="report_formats" value="{{value}}" {{'checked' if value in settings.report_formats|default([])}}> {{label}}</label>
       {% endfor %}
     </div></fieldset>
-    {% set recipients = settings.report_recipients|default([]) %}
-    <label>گیرندگان فایل گزارش<textarea name="report_recipients" placeholder="میترا سرخوش">{{ recipients if recipients is string else recipients|map(attribute=0)|join('\n') }}</textarea>
-    <small>نام دقیق هر گیرنده را مطابق دفترچهٔ ربات در یک خط وارد کنید. گزارش ردیف‌های دارای رتبه را شامل می‌شود.</small></label>
+    <fieldset><legend>گیرندگان فایل گزارش</legend>
+      <small>از فهرست مخاطبان انتخاب کنید یا یوزرنیم دقیق گیرندهٔ دلخواه را با @ وارد کنید، مثل <bdi>@msarkhosh</bdi>.</small>
+      {% set recipient_names = settings.report_recipient_names|default(settings.report_recipients|default([])|map(attribute=0)|list) %}
+      <div id="report-recipient-rows">
+        {% for name in recipient_names or [''] %}
+        <div class="inline report-recipient-row">
+          <label>نام گیرنده<input name="report_recipients" list="report-contact-names" placeholder="میترا سرخوش" value="{{ name }}"></label>
+          <button type="button" class="btn" data-remove-report-recipient>حذف گیرنده</button>
+        </div>
+        {% endfor %}
+      </div>
+      <datalist id="report-contact-names">
+        {% for name in report_contacts %}<option value="{{ name }}"></option>{% endfor %}
+      </datalist>
+      <button type="button" class="btn" id="add-report-recipient">＋ افزودن گیرنده</button>
+    </fieldset>
   </div>
 </section>
 <section id="personal-delivery"><h2>پیام شخصی</h2><fieldset><legend>پیام برای چه کسانی آماده شود؟</legend><div class="inline">

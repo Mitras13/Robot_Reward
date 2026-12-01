@@ -186,9 +186,11 @@ def test_manual_report_schedule_queues_selected_files_without_personal_messages(
     index = '/settings/reward-drafts'
     assert client.post(index, data={**draft, 'report_formats': []}).status_code == 400
     assert client.post(index, data={**draft, 'report_recipients': 'نام نامعتبر'}).status_code == 400
-    assert client.post(index, data=draft).status_code == 303
+    assert client.post(index, data={**draft, 'report_recipients': ['میترا سرخوش', '@msarkhosh']}).status_code == 303
     page = client.get('/settings?draft=1')
     assert 'name="report_recipients"' in page.text and 'میترا سرخوش' in page.text
+    assert 'list="report-contact-names"' in page.text
+    assert 'type="file"' not in page.text
     settings = manual_rewards.list_rewards(app.config['REWARD_DRAFT_DB'])[0]['manual_settings']
     assert settings['audience'] == 'eligible' and settings['message_people'] == []
     assert settings['report_recipients'] == [['میترا سرخوش', 'msarkhosh']]

@@ -40,6 +40,7 @@ def render_editor(row=None, settings=None, error=None, result=None):
     form_action = url_for(endpoint, draft_id=row["id"]) if row else url_for(endpoint)
     return render_template("settings.html", active="/settings", editing=row, settings=settings or {},
                            error=error, result=result, drafts=drafts,
+                           report_contacts=sorted(payamresan._load_chat_directory()),
                            form_action=form_action, companies=rules.COMPANIES,
                            kinds=rules.KINDS, basis=rules.BASIS, metrics=rules.METRICS,
                            tie_breaks=rules.TIE_BREAKS, work_modes=rules.WORK_MODES,

@@ -13,8 +13,7 @@ function refresh() {
   const personalDelivery = fields.send_mode.value !== 'report';
   document.getElementById('report-delivery-fields').hidden = !reportDelivery;
   document.getElementById('personal-delivery').hidden = !personalDelivery;
-  fields.report_recipients.required = reportDelivery;
-  fields.report_recipients.disabled = !reportDelivery;
+  for (const recipient of form.querySelectorAll('[name=report_recipients]')) recipient.disabled = !reportDelivery;
   for (const format of form.querySelectorAll('[name=report_formats]')) format.disabled = !reportDelivery;
   const customAudience = personalDelivery && fields.audience.value === 'custom';
   document.getElementById('message-people').hidden = !customAudience;
@@ -111,6 +110,18 @@ form.addEventListener('click', event => {
     const row = button.closest('.rate-row');
     if (row.parentElement.children.length > 1) row.remove();
     else for (const input of row.querySelectorAll('input')) input.value = '';
+  }
+  if (button.id === 'add-report-recipient') {
+    const recipients = document.getElementById('report-recipient-rows');
+    const row = recipients.firstElementChild.cloneNode(true);
+    row.querySelector('input').value = '';
+    recipients.append(row);
+    row.querySelector('input').focus();
+  }
+  if (button.hasAttribute('data-remove-report-recipient')) {
+    const row = button.closest('.report-recipient-row');
+    if (row.parentElement.children.length > 1) row.remove();
+    else row.querySelector('input').value = '';
   }
   if (button.dataset.token) {
     const message = form.elements.message;

@@ -261,6 +261,7 @@ def form_values(form):
     values["tiers"] = list(zip_longest(form.getlist("tier_rank"), form.getlist("tier_increase"), fillvalue=""))
     values["rate_rows"] = entered_rate_rows(form)
     values["report_formats"] = form.getlist("report_formats")
+    values["report_recipient_names"] = form.getlist("report_recipients")
     return values
 
 
@@ -273,16 +274,21 @@ def validate_delivery(form, directory):
     formats = set(form.getlist("report_formats"))
     if not formats or formats - {"xlsx", "pdf"}:
         raise ValueError("حداقل یکی از قالب‌های اکسل و PDF را برای ارسال گزارش انتخاب کنید.")
-    names = list(dict.fromkeys(line.strip() for line in
-                              form.get("report_recipients", "").splitlines() if line.strip()))
+    names = list(dict.fromkeys(
+        line.strip() for value in form.getlist("report_recipients")
+        for line in value.splitlines() if line.strip()
+    ))
     if not names or len(names) > 20:
         raise ValueError("برای گزارش بین یک تا بیست گیرنده وارد کنید.")
-    unknown = [name for name in names if not directory.get(name)]
+    resolved = {
+        name: name[1:] if re.fullmatch(r"@[A-Za-z0-9._-]{1,128}", name) else directory.get(name)
+        for name in names
+    }
+    unknown = [name for name, username in resolved.items() if not username]
     if unknown:
         raise ValueError("این مقصدهای گزارش در دفترچهٔ ربات ثبت نشده‌اند: " + "، ".join(unknown))
     recipients = {}
-    for name in names:
-        username = directory[name]
+    for name, username in resolved.items():
         recipients.setdefault(username.casefold(), [name, username])
     return {"send_mode": mode, "report_formats": sorted(formats),
             "report_recipients": list(recipients.values())}
