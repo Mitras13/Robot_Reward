@@ -30,7 +30,7 @@ p {{ margin: 8px 0; }}
 table {{ border-collapse: collapse; width: 100%; margin-top: 16px; }}
 th {{ background: #2457a7; color: white; }}
 td, th {{ padding: 7px; border: 1px solid #d6e0ef; text-align: center; }}
-td:nth-child(2) {{ text-align: right; overflow-wrap: anywhere; }}
+td:nth-child(n+2):nth-child(-n+4) {{ text-align: right; overflow-wrap: anywhere; }}
 tbody tr:nth-child(odd), .total {{ background: #eff5fc; }}
 .total {{ font-weight: bold; }}
 tr {{ break-inside: avoid; }}
@@ -43,7 +43,7 @@ tr {{ break-inside: avoid; }}
         try:
             page = browser.new_page()
             page.set_content(html)
-            page.pdf(path=str(path), format="A4", print_background=True,
+            page.pdf(path=str(path), format="A4", landscape=True, print_background=True,
                      margin={"top": "12mm", "bottom": "12mm", "left": "10mm", "right": "10mm"})
         finally:
             browser.close()
@@ -54,16 +54,21 @@ def messages(settings, results, reward_id, slot, slot_jdt, start, end):
 
     title = settings["report_title"]
     window = exact_window(start, end)
+    date_basis = "ثبت و وصول" if settings["basis"] == "registered_collection" else "وصول"
+    invoice_kind = {"cartable": " کارتابلی", "manual": " دستی", "both": ""}[settings["kind"]]
+    subject = f"{title} بر اساس {date_basis} فاکتور{invoice_kind}"
     score_label = ("تعداد بستهٔ کامل" if settings["payout"] == "item_rates"
                    else METRICS.get(settings["metric"], "معیار"))
-    headers = ["رتبه", "کارشناس", "تعداد فاکتور", score_label, "پورسانت نهایی (%)", "پاداش (تومان)"]
+    headers = ["رتبه", "کارشناس", "سوپروایزر", "سرپرست", "تعداد فاکتور",
+               score_label, "پورسانت نهایی (%)", "پاداش (تومان)"]
     rows = [
-        [int(row["rank"]), row["person"], int(row["count"]), round(float(row["score"]), 2),
+        [int(row["rank"]), row["person"], row.get("supervisor") or "ثبت نشده",
+         row.get("sarparast") or "ثبت نشده", int(row["count"]), round(float(row["score"]), 2),
          row["commission"] if row["commission"] is not None else "", int(row["amount"])]
         for row in results if row["rank"] is not None
     ]
-    totals = ["جمع", "", sum(row[2] for row in rows), "", "", sum(row[-1] for row in rows)]
-    info = [("شرکت", COMPANIES[settings["company"]]), ("بازهٔ محاسبه", window),
+    totals = ["جمع", "", "", "", sum(row[4] for row in rows), "", "", sum(row[-1] for row in rows)]
+    info = [("شرکت", COMPANIES[settings["company"]]), ("موضوع", subject), ("بازهٔ محاسبه", window),
             ("کارشناسان رتبه‌بندی‌شده", len(rows)), ("مجموع پاداش (تومان)", totals[-1])]
     directory = OUTPUTS / reward_id / slot_jdt.strftime("%Y_%m_%d_%H%M")
     directory.mkdir(parents=True, exist_ok=True)
@@ -72,12 +77,12 @@ def messages(settings, results, reward_id, slot, slot_jdt, start, end):
         path = directory / f"گزارش پاداش.{extension}"
         if extension == "xlsx":
             # Names come from the sales CSV. Store any formula-like name as text.
-            safe_rows = [[row[0], "'" + row[1] if row[1].startswith("=") else row[1], *row[2:]]
-                         for row in rows]
-            _write_xlsx(path, title, info, headers, safe_rows, totals, {6}, final=False)
+            safe_rows = [[("'" + value) if isinstance(value, str) and value.startswith("=") else value
+                          for value in row] for row in rows]
+            _write_xlsx(path, title, info, headers, safe_rows, totals, {8}, final=False)
         else:
             _write_pdf(path, title, info, headers, rows, totals)
-        caption = f"گزارش {FORMAT_NAMES[extension]} {title}\nبازهٔ محاسبه {window}"
+        caption = f"گزارش {FORMAT_NAMES[extension]} {title}\nموضوع: {subject}\nبازه: {window}"
         outbound.extend(
             OutboundMessage(reward_id, slot, name, username, name, caption,
                             image=str(path), report_destination=True)

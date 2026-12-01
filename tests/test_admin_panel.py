@@ -65,7 +65,7 @@ def test_manual_reward_draft_round_trip(app, company, monkeypatch, tmp_path):
         'سریال فاکتور': '1', 'نوع پرداخت': 'آنلاین', 'وضعیت مالی': columns['approved'],
         'وضعیت فاکتور': '', 'نوع ثبت فاکتور': 'دستی', 'ثبت کننده': 'کارشناس الف',
         'تاریخ پرداخت': '1405/09/09 12:00', columns['card_time']: '',
-        columns['supervisor']: '', columns['sarparast']: '', 'مبلغ فاکتور': '100000',
+        columns['supervisor']: 'سوپروایزر فاکتور', columns['sarparast']: '', 'مبلغ فاکتور': '100000',
     }
     if columns['fallback_time']:
         invoice[columns['fallback_time']] = ''
@@ -73,6 +73,7 @@ def test_manual_reward_draft_round_trip(app, company, monkeypatch, tmp_path):
     seller = {column: '' for column in roster_columns.values() if column}
     seller[roster_columns['name']] = 'کارشناس الف'
     seller[roster_columns['label']] = 'VIP'
+    seller[roster_columns['sarparast']] = 'سرپرست فهرست'
     cartable = {**invoice, 'سریال فاکتور': '2', 'نوع ثبت فاکتور': 'کارتابلی'}
 
     def preview(rows):
@@ -84,6 +85,7 @@ def test_manual_reward_draft_round_trip(app, company, monkeypatch, tmp_path):
     response = preview([invoice, invoice, cartable])
     assert response.status_code == 200
     assert 'مبلغ پاداش شما 2,000 تومان است.' in response.text
+    assert 'سوپروایزر فاکتور' in response.text and 'سرپرست فهرست' in response.text
     assert preview([invoice, {**invoice, 'مبلغ فاکتور': '50000'}]).status_code == 400
     assert preview([{**invoice, 'سریال فاکتور': ''}]).status_code == 400
     app.config['MAX_CONTENT_LENGTH'] = 1024
@@ -205,6 +207,7 @@ def test_manual_report_schedule_queues_selected_files_without_personal_messages(
     calculation = Mock(return_value=[{
         'rank': 1, 'person': 'کارشناس الف', 'count': 4, 'score': 4,
         'commission': None, 'amount': 0, 'message': 'این پیام شخصی نباید وارد صف شود',
+        'supervisor': 'سوپروایزر الف', 'sarparast': 'سرپرست ب',
     }])
     monkeypatch.setattr(reward_draft_rules, 'preview', calculation)
     monkeypatch.setattr(_manual_reward_report, 'OUTPUTS', tmp_path)
@@ -220,9 +223,12 @@ def test_manual_report_schedule_queues_selected_files_without_personal_messages(
     assert all(m.report_destination and m.chat_user_id == 'msarkhosh' for m in (pdf, xlsx))
     assert pdf.image.endswith('.pdf') and xlsx.image.endswith('.xlsx')
     _manual_reward_report._write_pdf.assert_called_once()
+    _, _, _, headers, rows, _ = _manual_reward_report._write_pdf.call_args.args
+    assert headers[2:4] == ['سوپروایزر', 'سرپرست']
+    assert rows[0][2:4] == ['سوپروایزر الف', 'سرپرست ب']
     workbook = load_workbook(xlsx.image, read_only=True)
     try:
-        assert any(row[:3] == (1, 'کارشناس الف', 4) and row[-1] == 0
+        assert any(row[:5] == (1, 'کارشناس الف', 'سوپروایزر الف', 'سرپرست ب', 4) and row[-1] == 0
                    for row in workbook.active.values)
     finally:
         workbook.close()

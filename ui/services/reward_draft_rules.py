@@ -128,6 +128,7 @@ def preview(settings, invoice_path, roster_path, *, cutoff=None, audit=None):
     metric = settings.get("metric", "legacy")
     if metric != "product" and settings["codes"] and company == "54":
         data = data.loc[invoices.has_product(data, settings["codes"])]
+    report_invoices = data
     roster = invoices.load_sellers(roster_path, company)
     known = set(roster.loc[~roster["seller"].str.contains("تست", regex=False), "seller"])
     item_awards = {}
@@ -135,6 +136,7 @@ def preview(settings, invoice_path, roster_path, *, cutoff=None, audit=None):
     scores = counts
     if metric in ("total", "cartable", "coefficient"):
         amounts = data if metric == "total" else data[data["cartable"]]
+        report_invoices = amounts
         scores = amounts.groupby("seller")["amount_toman"].sum().to_dict()
         if metric == "coefficient":
             answered = roster.set_index("seller")["answered"].to_dict()
@@ -150,9 +152,10 @@ def preview(settings, invoice_path, roster_path, *, cutoff=None, audit=None):
             rules = [(normalize_topic(key), 1, 0) for key in settings["codes"]]
         rules.sort(key=lambda rule: -len(rule[0]))
         matched_invoices = Counter()
+        matched_rows = []
         units = Counter()
         item_awards = Counter()
-        for seller, description in zip(data["seller"], data[column]):
+        for index, seller, description in zip(data.index, data["seller"], data[column]):
             # Package prices can contain commas. Split after the quantity marker.
             if company == "54":
                 items = re.findall(r"([0-9]+)\(([0-9]+)\)", description)
@@ -167,11 +170,18 @@ def preview(settings, invoice_path, roster_path, *, cutoff=None, audit=None):
                     invoice_units += count
                     invoice_award += count * rule[2]
             if invoice_units:
+                matched_rows.append(index)
                 matched_invoices[seller] += 1
                 units[seller] += invoice_units
                 item_awards[seller] += invoice_award
         counts = matched_invoices
         scores = matched_invoices if settings.get("product_count") == "invoices" else units
+        report_invoices = data.loc[matched_rows]
+    invoice_team = (
+        report_invoices.groupby("seller")[["supervisor", "sarparast"]]
+        .agg(invoices._mode).to_dict("index")
+    )
+    roster_team = roster.set_index("seller")[["seller_supervisor", "seller_sarparast"]].to_dict("index")
     candidates = set(settings["people"]) if settings["people"] else known | set(counts)
     if settings.get("work_mode") == "onsite":
         candidates &= set(invoices.in_person(roster)["seller"])
@@ -250,7 +260,14 @@ def preview(settings, invoice_path, roster_path, *, cutoff=None, audit=None):
             }[match[1]], settings["message"])
         else:
             message = ""
-        result.append({"person": person, "count": count, "score": score, "amount": amount, "message": message, "rank": rank, "commission": final_commission, "qualified": qualified})
+        team = invoice_team.get(person, {})
+        registered_team = roster_team.get(person, {})
+        result.append({
+            "person": person, "rank": rank, "count": count, "score": score,
+            "amount": amount, "message": message, "commission": final_commission, "qualified": qualified,
+            "supervisor": team.get("supervisor") or registered_team.get("seller_supervisor", ""),
+            "sarparast": team.get("sarparast") or registered_team.get("seller_sarparast", ""),
+        })
     return result
 
 

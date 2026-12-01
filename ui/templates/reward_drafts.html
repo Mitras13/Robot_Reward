@@ -17,8 +17,8 @@
       <section class="card draft-preview">
         <h2>پیش‌نمایش {{editing.name}}</h2>
         <p>{{result|length}} ردیف · {{result|selectattr("amount","gt",0)|list|length}} مشمول پرداخت · {{result|sum(attribute="amount")}} تومان</p>
-        <div class="draft-table"><table><thead><tr><th>کارشناس</th><th>فاکتور</th><th>{{ "بستهٔ کامل" if settings.payout == "item_rates" else "معیار" }}</th><th>رتبه</th><th>پورسانت نهایی</th><th>پاداش (تومان)</th><th>نمونهٔ پیام</th></tr></thead>
-        <tbody>{% for item in result %}<tr><td>{{item.person}}</td><td>{{item.count}}</td><td>{{item.score|round(2)}}</td><td>{{item.rank or "—"}}</td><td>{{item.commission if item.commission is not none else "—"}}</td><td>{{item.amount}}</td><td>{{item.message}}</td></tr>{% endfor %}</tbody></table></div>
+        <div class="draft-table"><table><thead><tr><th>کارشناس</th><th>سوپروایزر</th><th>سرپرست</th><th>فاکتور</th><th>{{ "بستهٔ کامل" if settings.payout == "item_rates" else "معیار" }}</th><th>رتبه</th><th>پورسانت نهایی</th><th>پاداش (تومان)</th><th>نمونهٔ پیام</th></tr></thead>
+        <tbody>{% for item in result %}<tr><td>{{item.person}}</td><td>{{item.supervisor or "ثبت نشده"}}</td><td>{{item.sarparast or "ثبت نشده"}}</td><td>{{item.count}}</td><td>{{item.score|round(2)}}</td><td>{{item.rank or "—"}}</td><td>{{item.commission if item.commission is not none else "—"}}</td><td>{{item.amount}}</td><td>{{item.message}}</td></tr>{% endfor %}</tbody></table></div>
       </section>
       {% endif %}
     </div>
