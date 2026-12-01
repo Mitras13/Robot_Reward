@@ -25,15 +25,15 @@ def read_draft(conn, draft_id):
     return row
 
 
-def render_settings(draft_id=None):
+def render_settings(draft_id=None, saved=False):
     if draft_id is None:
         return render_editor()
     with closing(database()) as conn:
         row = read_draft(conn, draft_id)
-    return render_editor(row, json.loads(row["settings"]))
+    return render_editor(row, json.loads(row["settings"]), saved=saved)
 
 
-def render_editor(row=None, settings=None, error=None, result=None):
+def render_editor(row=None, settings=None, error=None, result=None, saved=False):
     drafts = sorted(manual_rewards.list_rewards(current_app.config.get("REWARD_DRAFT_DB")),
                     key=lambda draft: draft["draft_id"], reverse=True)
     if any(draft["enabled"] for draft in drafts):
@@ -41,10 +41,16 @@ def render_editor(row=None, settings=None, error=None, result=None):
         attempted = slot_log.load_today(now)
         for draft in drafts:
             draft["finished"] = draft["enabled"] and reward_runner.is_finished(draft, now, attempted)
+    finished = row is not None and any(
+        draft["draft_id"] == row["id"] and draft.get("finished") for draft in drafts
+    )
+    if finished and error is None:
+        settings = {**settings, "enabled": False}
     endpoint = "reward_drafts.edit" if row else "reward_drafts.index"
     form_action = url_for(endpoint, draft_id=row["id"]) if row else url_for(endpoint)
     return render_template("settings.html", active="/settings", editing=row, settings=settings or {},
                            error=error, result=result, drafts=drafts,
+                           saved=saved, finished=finished,
                            report_contacts=sorted(payamresan._load_chat_directory()),
                            form_action=form_action, companies=rules.COMPANIES,
                            kinds=rules.KINDS, basis=rules.BASIS, metrics=rules.METRICS,
@@ -60,6 +66,7 @@ def save(row=None):
         settings.update(rules.validate_delivery(request.form, directory))
         settings.update(rules.validate_schedule(request.form, settings, manual_rewards.tehran_now()))
     except ValueError as error:
+        current_app.logger.info("Reward draft %s not saved: %.250s", row["id"] if row else "new", str(error))
         return render_editor(row, rules.form_values(request.form), str(error)), 400
     payload = json.dumps(settings, ensure_ascii=False)
     with closing(database()) as conn, conn:
@@ -69,7 +76,7 @@ def save(row=None):
         else:
             draft_id = conn.execute("INSERT INTO reward_drafts(name,settings) VALUES(?,?)",
                                     (name, payload)).lastrowid
-    return redirect(url_for("settings.settings_page", draft=draft_id, _anchor="reward-editor"), code=303)
+    return redirect(url_for("settings.settings_page", draft=draft_id, saved=1, _anchor="reward-editor"), code=303)
 
 
 @bp.route("", methods=["GET", "POST"])

@@ -309,8 +309,17 @@ def validate_schedule(form, settings, now):
         raise ValueError("تاریخ ارسال را به شکل سال/ماه/روز شمسی وارد کنید.") from None
     if not 0 <= (last.togregorian() - first.togregorian()).days <= 370:
         raise ValueError("بازهٔ ارسال باید مرتب و حداکثر ۳۷۱ روز باشد.")
-    slots = sorted({clock(slot.strip().translate(DIGITS))
-                    for slot in schedule_times.replace("،", ",").split(",")})
+    slots = set()
+    for token in re.split(r"[,،;؛|\n]+", schedule_times):
+        token = token.strip().translate(DIGITS)
+        if token:
+            try:
+                slots.add(clock(token.zfill(5)))
+            except ValueError:
+                raise ValueError(f"ساعت ارسال «{token}» معتبر نیست. نمونه: 15:30.") from None
+    slots = sorted(slots)
+    if not slots:
+        raise ValueError("حداقل یک ساعت ارسال وارد کنید.")
     if len(slots) > 24:
         raise ValueError("حداکثر ۲۴ ساعت ارسال در روز قابل ثبت است.")
     send_from, send_to = first.strftime("%Y/%m/%d"), last.strftime("%Y/%m/%d")
@@ -319,8 +328,10 @@ def validate_schedule(form, settings, now):
         if settings["payout"] == "report" and settings.get("send_mode", "personal") != "report":
             raise ValueError("برای مدل «فقط رتبه‌بندی و گزارش»، نوع ارسال را «فقط فایل گزارش» انتخاب کنید.")
         final_slot = f"{send_to} {slots[-1]}"
-        if final_slot <= scheduled_at or final_slot < period_bounds(settings)[0].strftime("%Y/%m/%d %H:%M"):
-            raise ValueError("حداقل یک نوبت ارسال در آینده و پس از شروع بازهٔ محاسبه تعیین کنید.")
+        if final_slot <= scheduled_at:
+            raise ValueError(f"آخرین نوبت ارسال ({final_slot}) گذشته است. ساعت آینده انتخاب کنید یا تیک فعال‌سازی را بردارید و تنظیمات را ذخیره کنید.")
+        if final_slot < period_bounds(settings)[0].strftime("%Y/%m/%d %H:%M"):
+            raise ValueError("آخرین نوبت ارسال قبل از شروع بازهٔ محاسبه است. تاریخ و ساعت ارسال را اصلاح کنید.")
     return {"send_from": send_from, "send_to": send_to, "times": slots,
             "enabled": enabled, "scheduled_at": scheduled_at}
 

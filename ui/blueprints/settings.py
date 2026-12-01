@@ -18,7 +18,7 @@ bp = Blueprint("settings", __name__)
 def settings_page():
     from ui.blueprints.reward_drafts import render_settings
 
-    return render_settings(draft_id=request.args.get("draft", type=int))
+    return render_settings(draft_id=request.args.get("draft", type=int), saved=request.args.get("saved") == "1")
 
 
 @bp.route("/api/rewards", methods=["GET"])

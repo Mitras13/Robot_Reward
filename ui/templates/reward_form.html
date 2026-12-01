@@ -96,11 +96,12 @@
 <section id="reward-schedule">
   <h2>بازه و ساعت ارسال پاداش</h2>
   <p>در هر روز از این بازه، خروجی انتخاب‌شده در ساعت‌های تعیین‌شده به وقت تهران در صف ارسال قرار می‌گیرد.</p>
+  {% if finished %}<small>نوبت قبلی پایان یافته است. برای اجرای دوباره، نوبتی در آینده ثبت کنید و تیک فعال‌سازی را بزنید.</small>{% endif %}
   <div class="grid">
     <label>اولین روز ارسال<input name="send_from" dir="ltr" placeholder="1405/09/10" value="{{ settings.send_from|default('') }}"></label>
     <label>آخرین روز ارسال<input name="send_to" dir="ltr" placeholder="1405/09/12" value="{{ settings.send_to|default('') }}"></label>
     {% set times = settings.times|default('') %}
-    <label class="full">ساعت‌های ارسال<input name="times" dir="ltr" placeholder="09:00, 17:30" value="{{ times if times is string else times|join(', ') }}"><small>ساعت‌ها را با ویرگول جدا کنید.</small></label>
+    <label class="full">ساعت‌های ارسال<input name="times" dir="ltr" placeholder="09:00, 17:30" value="{{ times if times is string else times|join(', ') }}"><small>ساعت‌ها را با ویرگول جدا کنید. برای ارسال دوباره، یک ساعت آینده انتخاب کنید.</small></label>
   </div>
   <label><input type="checkbox" name="enabled" value="1" {{ 'checked' if settings.enabled }}> فعال‌کردن ارسال زمان‌بندی‌شده با ذخیره</label>
 </section>

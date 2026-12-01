@@ -5,7 +5,13 @@
   </section>
   <div class="draft-layout">
     <div>
-      {% if error %}<p class="form-error" role="alert" tabindex="-1">{{error}}</p>{% endif %}
+      {% if error %}<p class="form-error" role="alert" tabindex="-1"><strong>تغییرات ذخیره نشد.</strong> {{error}}</p>{% endif %}
+      {% if saved %}
+      <p class="card" role="status">تغییرات ذخیره شد.
+        {% if settings.enabled %}ارسال فعال است و ساعت‌های ذخیره‌شده {{ settings.times|join('، ') }} هستند.
+        {% else %}ارسال زمان‌بندی‌شده غیرفعال است.{% endif %}
+      </p>
+      {% endif %}
       {% include "reward_form.html" %}
       {% if result is not none %}
       <section class="card draft-preview">

@@ -227,6 +227,26 @@ def test_manual_report_schedule_queues_selected_files_without_personal_messages(
     finally:
         workbook.close()
 
+    now = now.replace(hour=12)
+    monkeypatch.setattr(reward_runner.slot_log, 'load_today', lambda date: {'manual-reward-1': {'11:00'}})
+    editor = client.get('/settings?draft=1')
+    assert 'نوبت قبلی پایان یافته است' in editor.text
+    assert 'name="enabled" value="1" checked' not in editor.text
+    rejected = client.post(index + '/1', data=draft)
+    assert rejected.status_code == 400
+    assert 'تغییرات ذخیره نشد' in rejected.text and 'گذشته است' in rejected.text
+    saved = client.post(index + '/1', data={**draft, 'enabled': '', 'report_formats': ['xlsx']})
+    assert saved.status_code == 303
+    assert 'تغییرات ذخیره شد' in client.get(saved.location).text
+    stored = manual_rewards.list_rewards(app.config['REWARD_DRAFT_DB'])[0]['manual_settings']
+    assert not stored['enabled'] and stored['report_formats'] == ['xlsx']
+    revised = client.post(index + '/1', data={
+        **draft, 'times': '۱۳:۰۵؛ ۱۴:۱۰، ', 'report_formats': ['xlsx'],
+    })
+    assert revised.status_code == 303
+    stored = manual_rewards.list_rewards(app.config['REWARD_DRAFT_DB'])[0]['manual_settings']
+    assert stored['enabled'] and stored['times'] == ['13:05', '14:10']
+
 
 def test_5040_product_rates_accept_invoice_codes_and_use_complete_packs(app):
     from Rewards import _invoices
