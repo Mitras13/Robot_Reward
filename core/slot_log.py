@@ -24,7 +24,7 @@ FIELDS = ["date", "reward_id", "slot", "ts", "status", "detail"]
 
 # Any of these statuses counts as "this slot was already attempted today" -
 # for catch-up-once purposes it does not matter whether it finished cleanly.
-_ATTEMPTED_STATUSES = {"running", "done", "skipped", "no_recipients",
+_ATTEMPTED_STATUSES = {"running", "done", "failed", "skipped", "no_recipients",
                         "download_failed", "build_failed", "dispatch_failed"}
 
 

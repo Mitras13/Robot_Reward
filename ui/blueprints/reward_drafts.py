@@ -6,7 +6,7 @@ from flask import Blueprint, abort, current_app, redirect, render_template, requ
 from pandas.errors import EmptyDataError, ParserError
 from werkzeug.exceptions import RequestEntityTooLarge
 
-from core import manual_rewards
+from core import manual_rewards, reward_runner, slot_log
 from Senders import payamresan
 from ui.services import reward_draft_rules as rules
 
@@ -36,6 +36,11 @@ def render_settings(draft_id=None):
 def render_editor(row=None, settings=None, error=None, result=None):
     drafts = sorted(manual_rewards.list_rewards(current_app.config.get("REWARD_DRAFT_DB")),
                     key=lambda draft: draft["draft_id"], reverse=True)
+    if any(draft["enabled"] for draft in drafts):
+        now = manual_rewards.tehran_now()
+        attempted = slot_log.load_today(now)
+        for draft in drafts:
+            draft["finished"] = draft["enabled"] and reward_runner.is_finished(draft, now, attempted)
     endpoint = "reward_drafts.edit" if row else "reward_drafts.index"
     form_action = url_for(endpoint, draft_id=row["id"]) if row else url_for(endpoint)
     return render_template("settings.html", active="/settings", editing=row, settings=settings or {},

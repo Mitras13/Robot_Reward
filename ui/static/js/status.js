@@ -117,7 +117,8 @@ function renderRewardCard(r) {
   const running = !!r.current;
   const meta = [r.company, r.level].filter(Boolean).join(" · ");
   const stateCls = running ? "running" : (r.enabled ? "on" : "off");
-  const statusText = running ? "در جریان" : (r.enabled ? "فعال" : (r.draft_id && !r.send_from ? "پیش‌نویس" : "خاموش"));
+  const statusText = running ? "در جریان" : (r.enabled ? "فعال" :
+    (r.finished ? "پایان‌یافته" : (r.draft_id && !r.send_from ? "پیش‌نویس" : "خاموش")));
   const body = r.draft_id && !r.send_from && !running
     ? '<div class="reward-current">بازهٔ ارسال تعیین نشده</div>'
     : running ? renderCurrent(r.current) : renderUpcoming(r.upcoming, r.enabled, r.next_slot);
@@ -207,7 +208,9 @@ async function tick() {
     document.getElementById('metric-failed').textContent = faNumber(data.reward_status.reduce((n,r)=>n+(r.today_summary?.failed||0),0));
     const search = document.getElementById('reward-search').value.trim().toLowerCase();
     const showDisabled = document.getElementById('show-disabled').checked;
-    const visibleRows = data.reward_status.filter(r => (showDisabled || r.enabled || r.current || r.draft_id) && (!search || (r.name+' '+r.company).toLowerCase().includes(search)));
+    const visibleRows = data.reward_status.filter(r =>
+      (showDisabled || r.enabled || r.current || (r.draft_id && !r.finished)) &&
+      (!search || (r.name+' '+r.company).toLowerCase().includes(search)));
     const badge = document.getElementById("running-badge");
     document.getElementById("running-count").textContent = runningRows.length.toLocaleString("fa-IR");
     badge.classList.toggle("idle", runningRows.length === 0);
@@ -221,8 +224,9 @@ async function tick() {
       box.innerHTML =
         renderRewardGroup("در جریان", visibleRows.filter(r => r.current)) +
         renderRewardGroup("فعال", idleRows.filter(r => r.enabled)) +
-        renderRewardGroup("پاداش‌های دستی بدون ارسال فعال", idleRows.filter(r => !r.enabled && r.draft_id)) +
-        renderRewardGroup("خاموش", idleRows.filter(r => !r.enabled && !r.draft_id));
+        renderRewardGroup("پاداش‌های دستی بدون ارسال فعال", idleRows.filter(r => !r.enabled && !r.finished && r.draft_id)) +
+        renderRewardGroup("پایان‌یافته", idleRows.filter(r => r.finished)) +
+        renderRewardGroup("خاموش", idleRows.filter(r => !r.enabled && !r.finished && !r.draft_id));
     }
 
     const dlBox = document.getElementById("downloads");

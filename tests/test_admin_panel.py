@@ -158,6 +158,13 @@ def test_manual_reward_schedule_appears_and_uses_existing_runner(app, monkeypatc
     run.assert_called_once()
     assert run.call_args.args[:4] == ('manual-reward-1', '11:00', now, '5040')
     assert run.call_args.args[4]['from'] == '1405/09/09'
+    now = now.replace(day=12, hour=11)
+    attempts.update(('09:00', '11:00'))
+    assert tick.tick() == []
+    state = client.get('/api/state').json
+    assert state['active_count'] == 0
+    assert state['reward_status'][0]['finished'] and not state['reward_status'][0]['enabled']
+    assert 'پایان‌یافته' in client.get('/settings').text
     assert client.post(index + '/1', data={**schedule, 'enabled': ''}).status_code == 303
     assert tick.tick() == []
 

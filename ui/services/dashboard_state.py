@@ -200,6 +200,7 @@ def _reward_status(reward_row, now_j, upcoming_by_reward, run_summaries, next_sl
         "company": reward_row.get("company", ""),
         "level": reward_row.get("level", ""),
         "enabled": tick_module.is_enabled(reward_row),
+        "finished": reward_row.get("finished", False),
         "draft_id": reward_row.get("draft_id"),
         "send_from": reward_row.get("valid_from") if "manual_settings" in reward_row else None,
         "send_to": reward_row.get("valid_to") if "manual_settings" in reward_row else None,
@@ -240,6 +241,13 @@ def build_state_payload(state, lock, manual_db=None):
     manual = manual_rewards.list_rewards(manual_db)
     rewards.extend(manual)
     tehran_now = manual_rewards.tehran_now() if manual else now_j
+    attempted = slot_log.load_today(now_j)
+    manual_attempted = attempted if tehran_now.date() == now_j.date() else slot_log.load_today(tehran_now)
+    for row in rewards:
+        is_manual = "manual_settings" in row
+        if tick_module.is_enabled(row) and reward_runner.is_finished(
+                row, tehran_now if is_manual else now_j, manual_attempted if is_manual else attempted):
+            row.update(enabled=False, finished=True)
     rewards.sort(key=_reward_sort_key)
     active_rows = [r for r in rewards if tick_module.is_enabled(r)]
     reward_names = {r["id"]: r.get("name", r["id"]) for r in rewards}
@@ -248,8 +256,9 @@ def build_state_payload(state, lock, manual_db=None):
     schedule_rows = []
     for r in active_rows:
         try:
-            schedule_rows.extend(manual_rewards.schedule_rows(r, tehran_now) if "manual_settings" in r
-                                 else reward_runner.load_schedule(r["id"]))
+            schedule_rows.extend(reward_runner.schedule_for_reward(
+                r, tehran_now if "manual_settings" in r else now_j
+            ))
         except RewardConfigError:
             continue  # a broken schedule.csv just means no upcoming/next-slot shown for it
 

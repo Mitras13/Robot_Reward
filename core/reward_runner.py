@@ -34,7 +34,7 @@ import importlib
 import logging
 import os
 
-from core import scheduling, slot_log, live_state, manual_rewards
+from core import context as ctx, scheduling, slot_log, live_state, manual_rewards
 from core.errors import RewardConfigError
 from core.reward_helpers import norm_name
 from Rewards import _invoices as invoices
@@ -96,7 +96,27 @@ def load_schedule(reward_id):
     return rows
 
 
-def due_reward_ids(reward_rows, now_j):
+def schedule_for_reward(row, now_j):
+    if "manual_settings" in row:
+        return manual_rewards.schedule_rows(row, now_j)
+    return load_schedule(row["id"])
+
+
+def is_finished(row, now_j, attempted):
+    """Past the last day, or every slot on the last day has been consumed."""
+    try:
+        end = ctx.parse_jalali_date(row["valid_to"])
+        today = ctx.start_of_day(now_j)
+        if today != end:
+            return today > end
+        campaign = {**row, "reward_id": row["id"]}
+        slots = scheduling.slots_for_day(campaign, schedule_for_reward(row, now_j), now_j)
+        return set(slots).issubset(attempted.get(row["id"], ()))
+    except (ValueError, RewardConfigError):
+        return False
+
+
+def due_reward_ids(reward_rows, now_j, already_run=None):
     """
     reward_rows: active (enabled=1) rows from config/rewards.csv - each
     needs "id", "valid_from", "valid_to".
@@ -113,7 +133,8 @@ def due_reward_ids(reward_rows, now_j):
     reached its own "running" write yet, causing the same slot to run (and
     send) twice (1405/07/20 incident, padash-supervisor-hamkadeh-goroh1).
     """
-    already_run = slot_log.load_today(now_j)
+    if already_run is None:
+        already_run = slot_log.load_today(now_j)
     due = []
     for row in reward_rows:
         reward_id = row["id"]
@@ -121,8 +142,7 @@ def due_reward_ids(reward_rows, now_j):
         try:
             if not scheduling.is_campaign_active(campaign, now_j):
                 continue
-            schedule_rows = (manual_rewards.schedule_rows(row, now_j)
-                             if "manual_settings" in row else load_schedule(reward_id))
+            schedule_rows = schedule_for_reward(row, now_j)
             slot, missed = scheduling.due_slot_and_missed(
                 campaign, schedule_rows, now_j, already_run.get(reward_id, set())
             )

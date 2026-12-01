@@ -28,6 +28,18 @@ def rows(days, times):
     return [{"reward_id": "r1", "days": days, "times": times}]
 
 
+def test_reward_finishes_only_after_its_remaining_slots_are_consumed(monkeypatch):
+    from core import reward_runner
+
+    reward = {**CAMPAIGN, "id": "r1"}
+    monkeypatch.setattr(reward_runner, "load_schedule", lambda reward_id: rows("*", "09:00|12:00"))
+    assert not reward_runner.is_finished(reward, jdt(1405, 7, 29, 13), {"r1": {"09:00", "12:00"}})
+    assert not reward_runner.is_finished(reward, jdt(1405, 7, 30, 10), {"r1": {"09:00"}})
+    assert not reward_runner.is_finished(reward, jdt(1405, 7, 30, 13), {"r1": {"09:00"}})
+    assert reward_runner.is_finished(reward, jdt(1405, 7, 30, 13), {"r1": {"09:00", "12:00"}})
+    assert reward_runner.is_finished(reward, jdt(1405, 8, 1), {})
+
+
 class ExpandTimesTest(unittest.TestCase):
     def test_explicit_times_sorted_and_deduped(self):
         self.assertEqual(scheduling.expand_times("13:00|09:00|13:00"), ["09:00", "13:00"])

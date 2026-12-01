@@ -28,7 +28,7 @@ import threading
 
 import jdatetime
 
-from core import logging_setup, manual_rewards, reward_runner
+from core import logging_setup, manual_rewards, reward_runner, slot_log
 
 logging_setup.setup(quiet_console=os.environ.get("ROBOT_REWARD_QUIET_CONSOLE") == "1")
 logger = logging.getLogger("tick")
@@ -72,19 +72,22 @@ def tick():
     Called every ~2s by main.py's worker thread; standalone via
     `python tick.py` for manual testing.
 
-    Returns the list of currently ACTIVE (enabled=1) reward rows (used by
-    the dashboard) - as a side effect, spawns one thread per (reward, slot)
-    that is due right now, per core.reward_runner.due_reward_ids().
+    Returns enabled rewards with a remaining window or slot, and starts
+    one thread per due (reward, slot).
     """
     now_j = jdatetime.datetime.now()
     rewards = load_rewards()
-    active = [r for r in rewards if is_enabled(r)]
+    configured = [r for r in rewards if is_enabled(r)]
     manual = [r for r in manual_rewards.list_rewards() if is_enabled(r)]
-    for rows, now in ((active, now_j), (manual, manual_rewards.tehran_now() if manual else now_j)):
+    active = []
+    for rows, now in ((configured, now_j), (manual, manual_rewards.tehran_now() if manual else now_j)):
         if not rows:
             continue
+        attempted = slot_log.load_today(now)
+        rows = [r for r in rows if not reward_runner.is_finished(r, now, attempted)]
+        active.extend(rows)
         by_id = {r["id"]: r for r in rows}
-        for reward_id, slot in reward_runner.due_reward_ids(rows, now):
+        for reward_id, slot in reward_runner.due_reward_ids(rows, now, already_run=attempted):
             row = by_id[reward_id]
             threading.Thread(
                 target=reward_runner.run_reward,
@@ -93,7 +96,7 @@ def tick():
                 name=f"reward-{reward_id}-{slot}",
             ).start()
 
-    return active + manual
+    return active
 
 
 if __name__ == "__main__":
