@@ -202,6 +202,37 @@ def form_values(form):
     return values
 
 
+def validate_schedule(form, settings, now):
+    send_from = form.get("send_from", "").strip()
+    send_to = form.get("send_to", "").strip()
+    schedule_times = form.get("times", "").strip()
+    enabled = form.get("enabled") == "1"
+    if not any((send_from, send_to, schedule_times, enabled)):
+        return {"enabled": False}
+    if not all((send_from, send_to, schedule_times)):
+        raise ValueError("برای زمان‌بندی، تاریخ شروع، تاریخ پایان و ساعت ارسال را کامل وارد کنید.")
+    try:
+        first, last = date_value(send_from), date_value(send_to)
+    except ValueError:
+        raise ValueError("تاریخ ارسال را به شکل سال/ماه/روز شمسی وارد کنید.") from None
+    if not 0 <= (last.togregorian() - first.togregorian()).days <= 370:
+        raise ValueError("بازهٔ ارسال باید مرتب و حداکثر ۳۷۱ روز باشد.")
+    slots = sorted({clock(slot.strip().translate(DIGITS))
+                    for slot in schedule_times.replace("،", ",").split(",")})
+    if len(slots) > 24:
+        raise ValueError("حداکثر ۲۴ ساعت ارسال در روز قابل ثبت است.")
+    send_from, send_to = first.strftime("%Y/%m/%d"), last.strftime("%Y/%m/%d")
+    scheduled_at = now.strftime("%Y/%m/%d %H:%M")
+    if enabled:
+        if settings["payout"] == "report":
+            raise ValueError("ارسال زمان‌بندی‌شده برای پیام شخصی است. برای حالت فقط گزارش، ارسال را غیرفعال کنید.")
+        final_slot = f"{send_to} {slots[-1]}"
+        if final_slot <= scheduled_at or final_slot < period_bounds(settings)[0].strftime("%Y/%m/%d %H:%M"):
+            raise ValueError("حداقل یک نوبت ارسال در آینده و پس از شروع بازهٔ محاسبه تعیین کنید.")
+    return {"send_from": send_from, "send_to": send_to, "times": slots,
+            "enabled": enabled, "scheduled_at": scheduled_at}
+
+
 def validate_draft(form):
     def fields(key):
         return [line.strip() for line in form.get(key, "").splitlines() if line.strip()]

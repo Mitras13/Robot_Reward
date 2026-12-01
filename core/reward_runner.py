@@ -34,7 +34,7 @@ import importlib
 import logging
 import os
 
-from core import scheduling, slot_log, live_state
+from core import scheduling, slot_log, live_state, manual_rewards
 from core.errors import RewardConfigError
 from core.reward_helpers import norm_name
 from Rewards import _invoices as invoices
@@ -121,7 +121,8 @@ def due_reward_ids(reward_rows, now_j):
         try:
             if not scheduling.is_campaign_active(campaign, now_j):
                 continue
-            schedule_rows = load_schedule(reward_id)
+            schedule_rows = (manual_rewards.schedule_rows(row, now_j)
+                             if "manual_settings" in row else load_schedule(reward_id))
             slot, missed = scheduling.due_slot_and_missed(
                 campaign, schedule_rows, now_j, already_run.get(reward_id, set())
             )
@@ -171,7 +172,7 @@ def _verified_messages(messages, raw_paths, company_name, reward_id, slot_jdt):
     return verified
 
 
-def run_reward(reward_id, slot, now_j, company_name=None):
+def run_reward(reward_id, slot, now_j, company_name=None, manual_settings=None):
     """
     Runs reward_id's full pipeline for `slot`. Must never raise - a bug in
     one reward's folder must never take down the tick loop or any other
@@ -184,22 +185,28 @@ def run_reward(reward_id, slot, now_j, company_name=None):
     logger.info("'%s' slot %s: starting", reward_id, slot)
 
     try:
-        requirements_mod = importlib.import_module(f"Rewards.{reward_id}.requirements")
-        builder_mod = importlib.import_module(f"Rewards.{reward_id}.builder")
-        render_mod = importlib.import_module(f"Rewards.{reward_id}.render")
-
-        requirements = requirements_mod.get_requirements(slot_jdt)
+        if manual_settings is None:
+            requirements_mod = importlib.import_module(f"Rewards.{reward_id}.requirements")
+            builder_mod = importlib.import_module(f"Rewards.{reward_id}.builder")
+            render_mod = importlib.import_module(f"Rewards.{reward_id}.render")
+            requirements = requirements_mod.get_requirements(slot_jdt)
+        else:
+            requirements = manual_rewards.requirements(manual_settings, slot_jdt)
 
         raw_paths = {}
         for req in requirements:
             downloader_name = req["downloader"]
             raw_paths[downloader_name] = _download(req, reward_id)
 
-        report = builder_mod.build(raw_paths, slot_jdt)
-        messages = _verified_messages(
-            render_mod.render(report, reward_id, slot), raw_paths, company_name, reward_id, slot_jdt
-        )
+        if manual_settings is None:
+            report = builder_mod.build(raw_paths, slot_jdt)
+            rendered = render_mod.render(report, reward_id, slot)
+        else:
+            rendered = manual_rewards.messages(manual_settings, raw_paths, reward_id, slot, slot_jdt)
+        messages = _verified_messages(rendered, raw_paths, company_name, reward_id, slot_jdt)
         _write_message_audit(reward_id, slot_jdt, messages)
+        if manual_settings is not None:
+            sender_thread.submit(messages, require_persistence=True)
 
     except Exception as e:
         logger.exception("'%s' slot %s: failed", reward_id, slot)
@@ -210,4 +217,5 @@ def run_reward(reward_id, slot, now_j, company_name=None):
 
     slot_log.record(reward_id, slot, now_j, "done", f"{len(messages)} message(s)")
     logger.info("'%s' slot %s: done, %d message(s) queued for sending", reward_id, slot, len(messages))
-    sender_thread.submit(messages)
+    if manual_settings is None:
+        sender_thread.submit(messages)

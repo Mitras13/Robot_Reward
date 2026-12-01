@@ -1,6 +1,9 @@
 import csv
 import io
 import threading
+from unittest.mock import Mock
+
+import jdatetime
 import pytest
 from ui import create_app
 from ui import security
@@ -34,7 +37,7 @@ def csv_upload(rows, name):
 
 
 @pytest.mark.parametrize('company', ['54', 'HK'])
-def test_manual_reward_draft_round_trip(app, company, monkeypatch):
+def test_manual_reward_draft_round_trip(app, company, monkeypatch, tmp_path):
     from Rewards import _invoices
     from ui import security
 
@@ -69,6 +72,7 @@ def test_manual_reward_draft_round_trip(app, company, monkeypatch):
     roster_columns = _invoices._SELLER_COLS[company]
     seller = {column: '' for column in roster_columns.values() if column}
     seller[roster_columns['name']] = 'کارشناس الف'
+    seller[roster_columns['label']] = 'VIP'
     cartable = {**invoice, 'سریال فاکتور': '2', 'نوع ثبت فاکتور': 'کارتابلی'}
 
     def preview(rows):
@@ -86,6 +90,76 @@ def test_manual_reward_draft_round_trip(app, company, monkeypatch):
     assert preview([invoice, invoice, cartable]).status_code == 200
     monkeypatch.setattr(security, 'PREVIEW_UPLOAD_LIMIT', 1024)
     assert preview([invoice, invoice, cartable]).status_code == 413
+
+    from core import manual_rewards, reward_runner
+
+    settings = manual_rewards.list_rewards(app.config['REWARD_DRAFT_DB'])[0]['manual_settings']
+    invoice_file, roster_file = tmp_path / 'invoices.csv', tmp_path / 'roster.csv'
+    invoice_file.write_bytes(csv_upload([invoice, cartable], 'invoices.csv')[0].getvalue())
+    roster_file.write_bytes(csv_upload([seller], 'roster.csv')[0].getvalue())
+    raw_files = {_invoices.INVOICES[company]: invoice_file, _invoices.SELLERS[company]: roster_file}
+
+    submit = Mock()
+    monkeypatch.setattr(reward_runner, '_download', lambda requirement, reward_id: raw_files[requirement['downloader']])
+    monkeypatch.setattr(reward_runner, '_write_message_audit', Mock())
+    monkeypatch.setattr(reward_runner.slot_log, 'record', Mock())
+    monkeypatch.setattr(reward_runner.sender_thread, 'submit', submit)
+    company_name = '5040' if company == '54' else 'همکده'
+    reward_runner.run_reward('manual-reward-1', '13:00', jdatetime.datetime(1405, 9, 9, 13),
+                             company_name, settings)
+    submit.assert_called_once()
+    message, = submit.call_args.args[0]
+    assert message.contact == 'کارشناس الف'
+    assert '2,000' in message.text
+    assert submit.call_args.kwargs == {'require_persistence': True}
+
+
+def test_manual_reward_schedule_appears_and_uses_existing_runner(app, monkeypatch):
+    import tick
+    from core import manual_rewards, reward_runner
+
+    client = app.test_client()
+    register(client)
+    now = jdatetime.datetime(1405, 9, 10, 10)
+    monkeypatch.setattr(manual_rewards, 'tehran_now', lambda: now)
+    monkeypatch.setattr(manual_rewards, 'DATABASE', app.config['REWARD_DRAFT_DB'])
+    monkeypatch.setattr(tick, 'load_rewards', lambda: [])
+    attempts = set()
+    monkeypatch.setattr(reward_runner.slot_log, 'load_today', lambda date: {'manual-reward-1': attempts})
+    monkeypatch.setattr(reward_runner.slot_log, 'record',
+                        lambda reward, slot, date, status, detail='': attempts.add(slot))
+    run = Mock()
+    monkeypatch.setattr(tick.threading, 'Thread', lambda *, target, args, **kwargs: Mock(start=lambda: target(*args)))
+    monkeypatch.setattr(reward_runner, 'run_reward', run)
+
+    draft = {
+        'csrf': csrf(client), 'name': 'پاداش زمان‌دار', 'company': '54',
+        'kind': 'both', 'basis': 'collection', 'audience': 'eligible',
+        'from': '1405/09/09', 'to': '1405/09/10', 'metric': 'invoice',
+        'payout': 'fixed', 'rate': '1000',
+    }
+    index = '/settings/reward-drafts'
+    assert client.post(index, data=draft).status_code == 303
+    rows = client.get('/api/state').json['reward_status']
+    assert rows[0]['draft_id'] == 1 and not rows[0]['enabled']
+    assert 'بازهٔ ارسال تعیین نشده' in client.get('/settings').text
+    assert client.post(index + '/1', data={**draft, 'enabled': '1'}).status_code == 400
+    schedule = {**draft, 'enabled': '1', 'send_from': '۱۴۰۵/۰۹/۱۰',
+                'send_to': '1405/09/12', 'times': '09:00، ۱۱:۰۰'}
+    assert client.post(index + '/1', data=schedule).status_code == 303
+    reward, = client.get('/api/state').json['reward_status']
+    assert reward['enabled'] and reward['send_to'] == '1405/09/12'
+    assert [slot['slot'] for slot in reward['upcoming']] == ['11:00']
+    tick.tick()
+    run.assert_not_called()
+    now = now.replace(hour=11)
+    tick.tick()
+    tick.tick()
+    run.assert_called_once()
+    assert run.call_args.args[:4] == ('manual-reward-1', '11:00', now, '5040')
+    assert run.call_args.args[4]['from'] == '1405/09/09'
+    assert client.post(index + '/1', data={**schedule, 'enabled': ''}).status_code == 303
+    assert tick.tick() == []
 
 
 def test_every_panel_requires_login(app):

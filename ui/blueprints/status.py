@@ -17,4 +17,4 @@ def index():
 def api_state():
     state = current_app.config["APP_STATE"]
     lock = current_app.config["APP_LOCK"]
-    return jsonify(build_state_payload(state, lock))
+    return jsonify(build_state_payload(state, lock, current_app.config.get("REWARD_DRAFT_DB")))

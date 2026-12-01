@@ -22,8 +22,10 @@
       </section>
       {% endif %}
     </div>
-    <aside class="card"><h2>پیش‌نویس‌های ذخیره‌شده</h2><a class="btn" href="{{url_for('settings.settings_page',_anchor='reward-editor')}}">＋ پیش‌نویس جدید</a><ul>
-      {% for draft in drafts %}<li><a href="{{url_for('settings.settings_page',draft=draft.id,_anchor='reward-editor')}}">{{draft.name}}</a></li>{% else %}<li>هنوز پیش‌نویسی ذخیره نشده است.</li>{% endfor %}
+    <aside class="card"><h2>پاداش‌های دستی ذخیره‌شده</h2><a class="btn" href="{{url_for('settings.settings_page',_anchor='reward-editor')}}">＋ پاداش جدید</a><ul>
+      {% for draft in drafts %}<li><a href="{{url_for('settings.settings_page',draft=draft.draft_id,_anchor='reward-editor')}}">{{draft.name}}</a>
+        <small>{% if draft.enabled %}ارسال فعال · {{draft.valid_from}} تا {{draft.valid_to}}{% elif draft.valid_from %}ارسال غیرفعال{% else %}پیش‌نویس · بازهٔ ارسال تعیین نشده{% endif %}</small>
+      </li>{% else %}<li>هنوز پاداش دستی ذخیره نشده است.</li>{% endfor %}
     </ul></aside>
   </div>
 </div>

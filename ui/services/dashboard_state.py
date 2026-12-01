@@ -17,7 +17,7 @@ import jdatetime
 
 import tick as tick_module
 from core import context as ctx
-from core import live_state, reward_runner, runlog, scheduling, slot_log
+from core import live_state, manual_rewards, reward_runner, runlog, scheduling, slot_log
 from core.context import parse_jalali_date
 from core.errors import RewardConfigError
 
@@ -59,11 +59,15 @@ def _next_slot_after_today(campaign, schedule_rows, now_j, max_days=14):
     names/relative tokens (see core/scheduling.day_matches) - 14 days is
     comfortably more than a week so even a once-a-week schedule always finds
     its next hit."""
-    for delta in range(1, max_days + 1):
+    start = parse_jalali_date(campaign["valid_from"])
+    first_delta = max(1, ctx.days_between(now_j, start))
+    for delta in range(first_delta, first_delta + max_days):
         future_j = ctx.shift_days(now_j, delta)
         if not scheduling.is_campaign_active(campaign, future_j):
             continue
-        times = scheduling.slots_for_day(campaign, schedule_rows, future_j)
+        rows = (manual_rewards.schedule_rows(campaign, future_j)
+                if "manual_settings" in campaign else schedule_rows)
+        times = scheduling.slots_for_day(campaign, rows, future_j)
         if times:
             return future_j, times[0]
     return None, None
@@ -194,6 +198,9 @@ def _reward_status(reward_row, now_j, upcoming_by_reward, run_summaries, next_sl
         "company": reward_row.get("company", ""),
         "level": reward_row.get("level", ""),
         "enabled": tick_module.is_enabled(reward_row),
+        "draft_id": reward_row.get("draft_id"),
+        "send_from": reward_row.get("valid_from") if "manual_settings" in reward_row else None,
+        "send_to": reward_row.get("valid_to") if "manual_settings" in reward_row else None,
         "current": current,
         "past_slots": past_slots,
         "upcoming": upcoming_by_reward.get(reward_id, []),
@@ -220,7 +227,7 @@ def _reward_sort_key(reward_row):
     return (0 if tick_module.is_enabled(reward_row) else 1, start)
 
 
-def build_state_payload(state, lock):
+def build_state_payload(state, lock, manual_db=None):
     """The full `/api/state` JSON body. `state`/`lock` are main.py's
     shared dict + its lock (token status, last error, uptime bookkeeping)."""
     with lock:
@@ -228,6 +235,9 @@ def build_state_payload(state, lock):
 
     now_j = jdatetime.datetime.now()
     rewards = tick_module.load_rewards()
+    manual = manual_rewards.list_rewards(manual_db)
+    rewards.extend(manual)
+    tehran_now = manual_rewards.tehran_now() if manual else now_j
     rewards.sort(key=_reward_sort_key)
     active_rows = [r for r in rewards if tick_module.is_enabled(r)]
     reward_names = {r["id"]: r.get("name", r["id"]) for r in rewards}
@@ -236,11 +246,17 @@ def build_state_payload(state, lock):
     schedule_rows = []
     for r in active_rows:
         try:
-            schedule_rows.extend(reward_runner.load_schedule(r["id"]))
+            schedule_rows.extend(manual_rewards.schedule_rows(r, tehran_now) if "manual_settings" in r
+                                 else reward_runner.load_schedule(r["id"]))
         except RewardConfigError:
             continue  # a broken schedule.csv just means no upcoming/next-slot shown for it
 
-    upcoming_by_reward = _upcoming_by_reward(campaigns, schedule_rows, now_j)
+    upcoming_by_reward = _upcoming_by_reward(
+        [r for r in campaigns if "manual_settings" not in r], schedule_rows, now_j
+    )
+    upcoming_by_reward.update(_upcoming_by_reward(
+        [r for r in campaigns if "manual_settings" in r], schedule_rows, tehran_now
+    ))
 
     # next_slot_by_reward (2026-09-30, user decision - "فقط گزارش‌های فعال
     # اسلات بعدی اجراشون مشخص باشه"): only for an ENABLED reward (campaigns
@@ -252,7 +268,11 @@ def build_state_payload(state, lock):
         reward_id = campaign["reward_id"]
         if upcoming_by_reward.get(reward_id):
             continue
-        future_j, slot = _next_slot_after_today(campaign, schedule_rows, now_j)
+        try:
+            now = tehran_now if "manual_settings" in campaign else now_j
+            future_j, slot = _next_slot_after_today(campaign, schedule_rows, now)
+        except (RewardConfigError, ValueError):
+            continue
         if future_j and slot:
             next_slot_by_reward[reward_id] = {
                 "date": future_j.strftime("%Y/%m/%d"),
@@ -278,7 +298,8 @@ def build_state_payload(state, lock):
             for d in live_snapshot["downloads"]
         ],
         "reward_status": [
-            _reward_status(r, now_j, upcoming_by_reward, run_summaries, next_slot_by_reward) for r in rewards
+            _reward_status(r, tehran_now if "manual_settings" in r else now_j,
+                           upcoming_by_reward, run_summaries, next_slot_by_reward) for r in rewards
         ],
         "active_count": len(active_rows),
         "recent_activity": _recent_activity(reward_names),

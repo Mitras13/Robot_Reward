@@ -1,13 +1,12 @@
-"""Authenticated draft and CSV preview routes. This module has no execution routes."""
+"""Authenticated manual reward editing and CSV preview routes."""
 import json
-import sqlite3
 from contextlib import closing
-from pathlib import Path
 
 from flask import Blueprint, abort, current_app, redirect, render_template, request, url_for
 from pandas.errors import EmptyDataError, ParserError
 from werkzeug.exceptions import RequestEntityTooLarge
 
+from core import manual_rewards
 from ui.services import reward_draft_rules as rules
 
 bp = Blueprint("reward_drafts", __name__, url_prefix="/settings/reward-drafts")
@@ -15,15 +14,7 @@ PREVIEW_UPLOAD_LIMIT = 256 * 1024 * 1024
 
 
 def database():
-    path = Path(current_app.config.get("REWARD_DRAFT_DB") or
-                Path(current_app.instance_path) / "reward_drafts.sqlite3")
-    path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
-    conn.execute("""CREATE TABLE IF NOT EXISTS reward_drafts (
-        id INTEGER PRIMARY KEY, name TEXT NOT NULL, settings TEXT NOT NULL
-    )""")
-    return conn
+    return manual_rewards.connect(current_app.config.get("REWARD_DRAFT_DB"))
 
 
 def read_draft(conn, draft_id):
@@ -42,8 +33,8 @@ def render_settings(draft_id=None):
 
 
 def render_editor(row=None, settings=None, error=None, result=None):
-    with closing(database()) as conn:
-        drafts = conn.execute("SELECT id,name FROM reward_drafts ORDER BY id DESC").fetchall()
+    drafts = sorted(manual_rewards.list_rewards(current_app.config.get("REWARD_DRAFT_DB")),
+                    key=lambda draft: draft["draft_id"], reverse=True)
     endpoint = "reward_drafts.edit" if row else "reward_drafts.index"
     form_action = url_for(endpoint, draft_id=row["id"]) if row else url_for(endpoint)
     return render_template("settings.html", active="/settings", editing=row, settings=settings or {},
@@ -57,6 +48,7 @@ def render_editor(row=None, settings=None, error=None, result=None):
 def save(row=None):
     try:
         name, settings = rules.validate_draft(request.form)
+        settings.update(rules.validate_schedule(request.form, settings, manual_rewards.tehran_now()))
     except ValueError as error:
         return render_editor(row, rules.form_values(request.form), str(error)), 400
     payload = json.dumps(settings, ensure_ascii=False)
@@ -106,6 +98,8 @@ def preview(draft_id):
 
 @bp.errorhandler(RequestEntityTooLarge)
 def upload_too_large(error):
+    if "draft_id" not in request.view_args:
+        return render_editor(error="حجم درخواست بیش از حد مجاز است."), 413
     with closing(database()) as conn:
         row = read_draft(conn, request.view_args["draft_id"])
     return render_editor(row, json.loads(row["settings"]),

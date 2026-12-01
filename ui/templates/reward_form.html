@@ -38,5 +38,16 @@
 <small>عبارت‌های قابل درج در زمان پیش‌نمایش با اطلاعات هر کارشناس جایگزین می‌شوند.</small>
 <div class="inline message-tools"><button type="button" data-token="name">＋ نام کارشناس</button><button type="button" data-token="count">＋ تعداد فاکتور</button><button type="button" data-token="amount">＋ مبلغ پاداش</button></div>
 <p class="preview" id="message-preview" aria-label="نمونهٔ متن پیام"></p></section>
-<div class="actions">{% if editing %}<a class="button" href="{{url_for('settings.settings_page', draft=editing.id, _anchor='reward-editor')}}">انصراف</a>{% endif %}<button class="primary">{{'ذخیرهٔ تغییرات' if editing else 'ذخیرهٔ پیش‌نویس'}}</button></div>
+<section id="reward-schedule">
+  <h2>بازه و ساعت ارسال پاداش</h2>
+  <p>در هر روز از این بازه، پیام شخصی پاداش در ساعت‌های انتخابی به وقت تهران در صف ارسال قرار می‌گیرد.</p>
+  <div class="grid">
+    <label>اولین روز ارسال<input name="send_from" dir="ltr" placeholder="1405/09/10" value="{{ settings.send_from|default('') }}"></label>
+    <label>آخرین روز ارسال<input name="send_to" dir="ltr" placeholder="1405/09/12" value="{{ settings.send_to|default('') }}"></label>
+    {% set times = settings.times|default('') %}
+    <label class="full">ساعت‌های ارسال<input name="times" dir="ltr" placeholder="09:00, 17:30" value="{{ times if times is string else times|join(', ') }}"><small>ساعت‌ها را با ویرگول جدا کنید.</small></label>
+  </div>
+  <label><input type="checkbox" name="enabled" value="1" {{ 'checked' if settings.enabled }}> فعال‌کردن ارسال زمان‌بندی‌شده با ذخیره</label>
+</section>
+<div class="actions">{% if editing %}<a class="button" href="{{url_for('settings.settings_page', draft=editing.id, _anchor='reward-editor')}}">انصراف</a>{% endif %}<button class="primary">{{'ذخیرهٔ تغییرات' if editing else 'ذخیرهٔ پاداش'}}</button></div>
 </form>

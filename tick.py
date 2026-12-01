@@ -28,7 +28,7 @@ import threading
 
 import jdatetime
 
-from core import logging_setup, reward_runner
+from core import logging_setup, manual_rewards, reward_runner
 
 logging_setup.setup(quiet_console=os.environ.get("ROBOT_REWARD_QUIET_CONSOLE") == "1")
 logger = logging.getLogger("tick")
@@ -79,17 +79,21 @@ def tick():
     now_j = jdatetime.datetime.now()
     rewards = load_rewards()
     active = [r for r in rewards if is_enabled(r)]
-    companies = {r["id"]: r["company"] for r in active}
+    manual = [r for r in manual_rewards.list_rewards() if is_enabled(r)]
+    for rows, now in ((active, now_j), (manual, manual_rewards.tehran_now() if manual else now_j)):
+        if not rows:
+            continue
+        by_id = {r["id"]: r for r in rows}
+        for reward_id, slot in reward_runner.due_reward_ids(rows, now):
+            row = by_id[reward_id]
+            threading.Thread(
+                target=reward_runner.run_reward,
+                args=(reward_id, slot, now, row["company"], row.get("manual_settings")),
+                daemon=True,
+                name=f"reward-{reward_id}-{slot}",
+            ).start()
 
-    for reward_id, slot in reward_runner.due_reward_ids(active, now_j):
-        threading.Thread(
-            target=reward_runner.run_reward,
-            args=(reward_id, slot, now_j, companies[reward_id]),
-            daemon=True,
-            name=f"reward-{reward_id}-{slot}",
-        ).start()
-
-    return active
+    return active + manual
 
 
 if __name__ == "__main__":

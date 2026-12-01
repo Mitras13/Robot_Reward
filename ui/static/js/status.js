@@ -21,7 +21,7 @@ function renderLog() {
   logBox.innerHTML = recent.map(e => {
     const time = e.ts ? new Date(e.ts * 1000).toLocaleTimeString("fa-IR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "-";
     const label = e.ok ? (e.contact || "-") : `${e.contact || "-"} — ${e.error || "ناموفق"}`;
-    const reward = e.reward_name ? `${e.reward_name}${e.slot ? " · " + e.slot : ""}` : "";
+    const reward = e.reward_name ? `${escapeText(e.reward_name)}${e.slot ? " · " + escapeText(e.slot) : ""}` : "";
     return `<div class="log-row ${e.ok ? "ok" : "fail"}">
       <span class="log-time">${time}</span>
       <span class="log-contact" title="${label}">${label}</span>
@@ -97,7 +97,7 @@ function renderPastSlots(pastSlots) {
   if (!pastSlots || pastSlots.length === 0) return "";
   const pills = pastSlots.map(s => {
     if (s.ok === undefined) {
-      return `<span class="slot-pill muted" title="${s.detail || s.status}">${s.slot} · ${s.status}</span>`;
+      return `<span class="slot-pill muted" title="${escapeText(s.detail || s.status)}">${s.slot} · ${s.status}</span>`;
     }
     const cls = successClass(s.success_pct);
     const durationText = s.duration_sec === null ? "" : (" - " + fmtDuration(s.duration_sec));
@@ -107,24 +107,36 @@ function renderPastSlots(pastSlots) {
   return `<div class="slot-pills"><span class="slot-pills-label">امروز:</span>${pills}</div>`;
 }
 
+function escapeText(value) {
+  const node = document.createElement('span');
+  node.textContent = value;
+  return node.innerHTML.replaceAll('"', '&quot;');
+}
+
 function renderRewardCard(r) {
   const running = !!r.current;
   const meta = [r.company, r.level].filter(Boolean).join(" · ");
   const stateCls = running ? "running" : (r.enabled ? "on" : "off");
-  const statusText = running ? "در جریان" : (r.enabled ? "فعال" : "خاموش");
-  const body = running ? renderCurrent(r.current) : renderUpcoming(r.upcoming, r.enabled, r.next_slot);
+  const statusText = running ? "در جریان" : (r.enabled ? "فعال" : (r.draft_id && !r.send_from ? "پیش‌نویس" : "خاموش"));
+  const body = r.draft_id && !r.send_from && !running
+    ? '<div class="reward-current">بازهٔ ارسال تعیین نشده</div>'
+    : running ? renderCurrent(r.current) : renderUpcoming(r.upcoming, r.enabled, r.next_slot);
+  const edit = r.draft_id ? `<a href="/settings?draft=${encodeURIComponent(r.draft_id)}#reward-schedule">تنظیم بازه و ساعت ارسال</a>` : "";
+  const range = r.send_from ? `<div class="reward-meta">ارسال از ${escapeText(r.send_from)} تا ${escapeText(r.send_to)}</div>` : "";
   return `
     <div class="reward-card ${stateCls}">
       <div class="reward-head">
         <span class="dot ${r.enabled || running ? 'on' : 'off'}"></span>
         <div class="reward-title">
-          <div class="reward-name">${r.name}</div>
-          ${meta ? `<div class="reward-meta">${meta}</div>` : ""}
+          <div class="reward-name">${escapeText(r.name)}</div>
+          ${meta ? `<div class="reward-meta">${escapeText(meta)}</div>` : ""}
         </div>
         ${renderTodaySummaryTag(r.today_summary)}
         <span class="status ${stateCls}">${statusText}</span>
       </div>
       ${body}
+      ${range}
+      ${edit}
       ${renderPastSlots(r.past_slots)}
     </div>`;
 }
@@ -195,7 +207,7 @@ async function tick() {
     document.getElementById('metric-failed').textContent = faNumber(data.reward_status.reduce((n,r)=>n+(r.today_summary?.failed||0),0));
     const search = document.getElementById('reward-search').value.trim().toLowerCase();
     const showDisabled = document.getElementById('show-disabled').checked;
-    const visibleRows = data.reward_status.filter(r => (showDisabled || r.enabled || r.current) && (!search || (r.name+' '+r.company).toLowerCase().includes(search)));
+    const visibleRows = data.reward_status.filter(r => (showDisabled || r.enabled || r.current || r.draft_id) && (!search || (r.name+' '+r.company).toLowerCase().includes(search)));
     const badge = document.getElementById("running-badge");
     document.getElementById("running-count").textContent = runningRows.length.toLocaleString("fa-IR");
     badge.classList.toggle("idle", runningRows.length === 0);
@@ -209,7 +221,8 @@ async function tick() {
       box.innerHTML =
         renderRewardGroup("در جریان", visibleRows.filter(r => r.current)) +
         renderRewardGroup("فعال", idleRows.filter(r => r.enabled)) +
-        renderRewardGroup("خاموش", idleRows.filter(r => !r.enabled));
+        renderRewardGroup("پاداش‌های دستی بدون ارسال فعال", idleRows.filter(r => !r.enabled && r.draft_id)) +
+        renderRewardGroup("خاموش", idleRows.filter(r => !r.enabled && !r.draft_id));
     }
 
     const dlBox = document.getElementById("downloads");
@@ -220,7 +233,7 @@ async function tick() {
         <div class="row">
           <span class="dot on"></span>
           <span class="name">${d.downloader}</span>
-          <span class="tag">${d.reward_name || d.reward_id}</span>
+          <span class="tag">${escapeText(d.reward_name || d.reward_id)}</span>
         </div>`).join("");
     }
 
