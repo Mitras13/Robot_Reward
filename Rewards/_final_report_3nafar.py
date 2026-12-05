@@ -13,12 +13,15 @@ formulas stay in one place and the source's outputs/ is never written to.
 import importlib
 import importlib.util
 import os
+from copy import copy
 
 import jdatetime
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment, Border, Font, GradientFill, PatternFill, Side
+from openpyxl.styles.fills import Stop
 from openpyxl.utils import get_column_letter
 
+from Rewards._reward_cell_style import is_percent_column, signed_style
 from Senders.message import OutboundMessage
 
 RECIPIENTS = [
@@ -76,7 +79,14 @@ def build(source_reward, own_file, raw_paths, slot_jdt):
     return report
 
 
-def _write_xlsx(path, title, info, headers, rows, totals, money_cols, *, final=True):
+def _write_xlsx(path, title, info, headers, rows, totals, money_cols, *, final=True,
+                money_format="#,##0", palette=(_DARK, _LIGHT, _SOFT), footer="",
+                table_border_color=None):
+    dark, accent, tint = palette
+    table_border = None
+    if table_border_color:
+        line = Side(style="thin", color=table_border_color)
+        table_border = Border(left=line, right=line, top=line, bottom=line)
     wb = Workbook()
     ws = wb.active
     ws.title = "گزارش نهایی" if final else "گزارش عملکرد"
@@ -86,7 +96,7 @@ def _write_xlsx(path, title, info, headers, rows, totals, money_cols, *, final=T
     ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n)
     c = ws.cell(row=1, column=1, value=f"{ws.title} {title}")
     c.font = Font(name="Tahoma", size=14, bold=True, color="FFFFFF")
-    c.fill = PatternFill(fill_type="solid", fgColor=_DARK)
+    c.fill = PatternFill(fill_type="solid", fgColor=dark)
     c.alignment = _CENTER
     ws.row_dimensions[1].height = 30
 
@@ -94,8 +104,8 @@ def _write_xlsx(path, title, info, headers, rows, totals, money_cols, *, final=T
         ws.merge_cells(start_row=row, start_column=1, end_row=row, end_column=2)
         ws.merge_cells(start_row=row, start_column=3, end_row=row, end_column=n)
         c = ws.cell(row=row, column=1, value=label)
-        c.font = Font(name="Tahoma", size=11, bold=True, color=_DARK)
-        c.fill = PatternFill(fill_type="solid", fgColor=_SOFT)
+        c.font = Font(name="Tahoma", size=11, bold=True, color=dark)
+        c.fill = PatternFill(fill_type="solid", fgColor=tint)
         c.alignment = _RIGHT
         c = ws.cell(row=row, column=3, value=value)
         c.font = Font(name="Tahoma", size=11)
@@ -109,8 +119,10 @@ def _write_xlsx(path, title, info, headers, rows, totals, money_cols, *, final=T
     for col, name in enumerate(headers, start=1):
         c = ws.cell(row=header_row, column=col, value=name)
         c.font = Font(name="Tahoma", size=11, bold=True, color="FFFFFF")
-        c.fill = PatternFill(fill_type="solid", fgColor=_LIGHT)
+        c.fill = PatternFill(fill_type="solid", fgColor=accent)
         c.alignment = _CENTER
+        if table_border:
+            c.border = table_border
     ws.row_dimensions[header_row].height = 34
 
     for i, values in enumerate([*rows, totals], start=header_row + 1):
@@ -119,15 +131,46 @@ def _write_xlsx(path, title, info, headers, rows, totals, money_cols, *, final=T
             c = ws.cell(row=i, column=col, value=value)
             c.font = Font(name="Tahoma", size=11, bold=is_total)
             c.alignment = _CENTER
+            if table_border:
+                c.border = table_border
             if is_total:
-                c.fill = PatternFill(fill_type="solid", fgColor=_SOFT)
+                c.fill = PatternFill(fill_type="solid", fgColor=tint)
             if col in money_cols:
-                c.number_format = "#,##0"
+                c.number_format = ("#,##0" if isinstance(value, (int, float))
+                                   and value == int(value) else money_format)
+            percent = is_percent_column(headers[col - 1])
+            if percent and isinstance(value, (int, float)):
+                precision = "0" if value == int(value) else "0.00"
+                c.number_format = f'+{precision}"٪";-{precision}"٪";0"٪"'
+            style = signed_style(value, percent)
+            if style:
+                color, bar, fraction = style
+                font = copy(c.font)
+                font.color = color
+                c.font = font
+                if fraction == 1:
+                    c.fill = PatternFill(fill_type="solid", fgColor=f"FF{bar}")
+                elif fraction:
+                    # Explicit opaque endpoints keep Excel from showing a dark
+                    # background in the unfilled part of a percentage bar.
+                    transition_end = fraction + min(0.00001, (1 - fraction) / 2)
+                    c.fill = GradientFill(degree=180, stop=(
+                        Stop(f"FF{bar}", 0), Stop(f"FF{bar}", fraction),
+                        Stop("FFFFFFFF", transition_end), Stop("FFFFFFFF", 1),
+                    ))
 
     for col in range(1, n + 1):
         longest = max(len(str(r[col - 1])) for r in [*rows, totals])
         width = max(12, min(longest + 4, 36))
         ws.column_dimensions[get_column_letter(col)].width = width
+
+    if footer:
+        footer_row = header_row + len(rows) + 2
+        ws.merge_cells(start_row=footer_row, start_column=1, end_row=footer_row, end_column=n)
+        c = ws.cell(row=footer_row, column=1, value=footer)
+        c.font = Font(name="Tahoma", size=11, bold=True, color=dark)
+        c.alignment = _RIGHT
+        ws.row_dimensions[footer_row].height = 23
 
     ws.freeze_panes = ws.cell(row=header_row + 1, column=1)
     wb.save(path)

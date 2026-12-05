@@ -1,0 +1,9 @@
+from Rewards import _invoices as invoices
+from core.context import parse_jalali_date
+
+START = parse_jalali_date("1405/09/14")
+CLOSE = parse_jalali_date("1405/09/21")
+
+
+def get_requirements(slot_jdt):
+    return [invoices.invoice_requirement("HK", START, min(slot_jdt, CLOSE))]

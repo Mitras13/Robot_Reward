@@ -3,6 +3,7 @@ requests
 pandas
 openpyxl
 playwright
+PyMuPDF>=1.26
 python-dotenv
 flask>=3.1
 pyodbc
